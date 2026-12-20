@@ -133,7 +133,7 @@ export function startLeg(race: Race, teamId: string, memberId: string, code: str
   requireMember(race, teamId, memberId);
   if (activeLeg(race, teamId, now)) throw new RaceError('The current runner must tap out first.');
   const exchange = race.exchanges.get(teamId);
-  if (!exchange || exchange.code !== code || now >= exchange.expires) throw new RaceError('Use a current exchange-zone code from the organizer.');
+  if (!exchange || exchange.code !== code || now >= exchange.expires) throw new RaceError('Use a current handoff-zone code from the organizer.');
   race.exchanges.delete(teamId);
   race.legs.push({ id, teamId, memberId, start: now });
 }

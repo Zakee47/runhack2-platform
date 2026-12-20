@@ -160,6 +160,7 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
   const [code, setCode] = useState('');
   const [sensorMode, setSensor] = useState<SensorMode>('off');
   const [sensorNotice, setNotice] = useState('');
+  const [locationNotice, setLocationNotice] = useState('');
   const [link, setLink] = useState('');
   const [linkSaved, setLinkSaved] = useState(false);
   const team = race.teams.find(item => item.id === teamId)!;
@@ -169,6 +170,7 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
   const changeTeam = (id: string) => { setTeam(id); setMember(`${id}-1`); setCode(''); setSensor('off'); setLink(''); setLinkSaved(false); };
   async function phone() {
     if (!navigator.geolocation || !window.isSecureContext) { setNotice('Phone tracking needs a secure HTTPS page and location permission. Try simulated motion instead.'); return; }
+    setLocationNotice('');
     acceleration.current = null;
     try {
       const sensor = window.DeviceMotionEvent as MotionPermission | undefined;
@@ -197,8 +199,9 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
     };
     window.addEventListener('devicemotion', onMotion);
     const watch = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
+      setLocationNotice('');
       void send({ at: timestamp, lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, speed: coords.speed, motion: acceleration.current });
-    }, problem => setNotice(`Location unavailable: ${problem.message || 'check permissions or try simulated motion.'}`),
+    }, problem => setLocationNotice(`Location unavailable: ${problem.message || 'check permissions or try simulated motion.'}`),
     { enableHighAccuracy: true, maximumAge: 0, timeout: 12_000 });
     return () => { navigator.geolocation.clearWatch(watch); window.removeEventListener('devicemotion', onMotion); };
   }, [canTrack, memberId, sensorMode, submit, teamId]);
@@ -208,7 +211,7 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
   const exchange = race.exchanges[teamId];
   const currentCode = exchange && exchange.expires > race.now ? exchange.code : '';
   return <>
-    <div className="page-intro"><p className="eyebrow">02 / RUNNER CONSOLE</p><h1>Take the baton.</h1><p>Check in at the exchange zone, then keep moving to interact with your agent.</p></div>
+    <div className="page-intro"><p className="eyebrow">02 / RUNNER CONSOLE</p><h1>Check in at the handoff zone</h1><p>Keep moving to interact with your agent. Tap out when you’re ready for a teammate to take over.</p></div>
     <section className="panels">
       <div className="panel"><h2>Your relay leg</h2>
         <div className="fields"><TeamSelect race={race} teamId={teamId} setTeamId={changeTeam} />
@@ -217,11 +220,11 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
         <p className="state"><span className="dot" />{team.runner ? `${team.runner.name} is on the track` : 'No active runner'}</p>
         {canTrack ? <button className="button danger" disabled={busy} onClick={async () => { setSensor('off'); await submit({ action: 'end', teamId, memberId }); }}>Tap out / hand off</button>
           : !team.runner && <form onSubmit={async event => { event.preventDefault(); if (await submit({ action: 'start', teamId, memberId, code })) setCode(''); }}>
-            <label>Exchange-zone code<input inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" value={code} onChange={event => setCode(event.target.value)} required maxLength={6} placeholder="6 digits" /></label>
+            <label>Handoff-zone code<input inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" value={code} onChange={event => setCode(event.target.value)} required maxLength={6} placeholder="6 digits" /></label>
             <div className="actions"><button className="button" disabled={busy}>Start leg</button>
               <button className="button secondary" type="button" disabled={busy} onClick={() => void submit({ action: 'exchange', teamId })}>Simulate marshal check-in</button>
             </div>
-            <p className="fine">{currentCode ? <>Demo exchange code: <strong>{currentCode}</strong>. Enter it above to start.</> : 'A marshal can issue a fresh code from the Organizer view.'}</p>
+            <p className="fine">{currentCode ? <>Demo handoff code: <strong>{currentCode}</strong>. Enter it above to start.</> : 'A marshal can issue a fresh code from the Organizer view.'}</p>
           </form>}
       </div>
       <div className="panel"><h2>Motion & pace</h2>
@@ -231,6 +234,7 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
         <p className="fine">Demo brisk-walk minimum: {pace(race.minSpeed)} min/km. Stay aware of your surroundings; use voice where possible.</p>
         <button className="button secondary" disabled={!canTrack || sensorMode === 'phone'} onClick={() => void phone()}>Use phone sensors</button>
         {sensorMode === 'phone' && <p className="fine">Keep this page in the foreground. Device motion: {team.acceleration === null ? 'not reported' : `${team.acceleration.toFixed(1)} m/s²`}.</p>}
+        {canTrack && sensorMode === 'phone' && locationNotice && <p className="fine" role="status">{locationNotice}</p>}
         {sensorNotice && <p className="fine" role="status">{sensorNotice}</p>}
         <div className="chips" aria-label="Simulated motion">
           {([['moving', 'Simulate moving'], ['slow', 'Slow'], ['stopped', 'Stop']] as const).map(([id, text]) =>
@@ -273,8 +277,8 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
       <Stat label="Tokens reported" value={(race.usage.input + race.usage.output).toLocaleString()} hint={`${race.usage.input.toLocaleString()} in · ${race.usage.output.toLocaleString()} out · optional`} /></section>
     <section className="panels">
       <div className="panel"><h2>Marshal check-in</h2><TeamSelect race={race} teamId={teamId} setTeamId={id => { setTeam(id); setScore(''); }} />
-        <p className="fine">Issue a one-use code only after you see the incoming runner in the marked exchange zone. Codes expire after five minutes.</p>
-        <button className="button" disabled={busy || !!team.runner} onClick={() => void submit({ action: 'exchange', teamId })}>Issue exchange code</button>
+        <p className="fine">Issue a one-use code only after you see the incoming runner in the marked handoff zone. Codes expire after five minutes.</p>
+        <button className="button" disabled={busy || !!team.runner} onClick={() => void submit({ action: 'exchange', teamId })}>Issue handoff code</button>
         {team.runner ? <p className="fine">Active: {team.runner.name}. They must tap out first.</p>
           : exchange && exchange.expires > race.now && <p className="exchange" role="status">{exchange.code}</p>}
         <form className="judge-form" onSubmit={event => { event.preventDefault(); void submit({ action: 'judged-score', teamId, score: Number(score) }); }}>
@@ -300,7 +304,7 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
       <div className="teams-live">{race.teams.map(item => {
         const usage = race.usage.byTeam[item.id];
         return <div key={item.id}><span><strong>{item.name}</strong><small>{item.track}{usage && ` · ${usage.events} events · ${(usage.input + usage.output).toLocaleString()} tokens reported`}</small></span>
-          <span>{item.runner ? `${item.runner.name} · ${item.stopExceeded ? 'Stationary 30s+' : item.status}` : 'Exchange / waiting'}</span></div>;
+          <span>{item.runner ? `${item.runner.name} · ${item.stopExceeded ? 'Stationary 30s+' : item.status}` : 'Waiting for check-in'}</span></div>;
       })}</div>
     </section>
   </>;

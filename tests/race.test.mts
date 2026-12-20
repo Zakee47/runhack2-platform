@@ -36,9 +36,9 @@ test('rosters both tracks and uses exclusive, witnessed, expiring relay exchange
   assert.throws(() => endLeg(race, team, second, now + 1), /active runner/);
   endLeg(race, team, first, now + 10);
   assert.equal(activeLeg(race, team, now + 10), undefined);
-  assert.throws(() => startLeg(race, team, second, '123456', 'leg-2', now + 11), /exchange-zone/);
+  assert.throws(() => startLeg(race, team, second, '123456', 'leg-2', now + 11), /handoff-zone/);
   openExchange(race, team, '222222', now + 15);
-  assert.throws(() => startLeg(race, team, second, '222222', 'leg-2', now + 300_015), /exchange-zone/);
+  assert.throws(() => startLeg(race, team, second, '222222', 'leg-2', now + 300_015), /handoff-zone/);
   openExchange(race, team, '333333', now + 400_000);
   startLeg(race, team, second, '333333', 'leg-2', now + 400_001);
   assert.equal(activeLeg(race, team, now + 400_001)?.memberId, second);
