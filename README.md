@@ -45,6 +45,27 @@ Set `RUNHACK_SHARED_DEMO=1` on a private, single-process instance. Configure `RU
 - Structured `runhack_model_request` logs include team, runner, UTC time, harness, model, motion, status and provider-reported input/output tokens when available. Harness attribution uses the optional binding first, then recognized `x-runhack-harness`, then User-Agent, otherwise `generic`. Headers are advisory; set `harness` on a binding for organizer-assigned attribution. Prompts and keys are not logged.
 - The proxy does not implement provider account management, model discovery, WebSockets, or hosted vendor integration. It cannot force a client to use it or isolate shared upstream projects.
 
+### Bring your own provider key (BYOK)
+
+The organizer's provider keys are the default. To require team-supplied keys for selected teams, set server-side `RUNHACK_BYOK_TEAMS` to a JSON array of team IDs, for example `["startup-1"]`. This applies to every runner and model endpoint for those teams.
+
+Keep using the Run Hack runner key in `Authorization: Bearer …` or `x-api-key`. On **every** model request, send the provider API key separately in `x-runhack-upstream-key`: an OpenAI-compatible provider key for Chat Completions or Responses, or an Anthropic key for Messages. A team outside the list gets **403** if it sends the header. A listed team gets **401** if the header is missing or empty; the proxy never falls back to the organizer's key for that team. Runner and motion checks still apply.
+
+Use HTTPS to reach the private gateway. It uses the team-supplied key only as upstream authentication and does not log or store it. The team key and the BYOK header itself are not forwarded. Only submit provider keys to an organizer you trust: the gateway operator chooses the upstream base URLs, so verify those destinations and keep request headers out of client, proxy, and infrastructure logs. Store credentials in local secret tooling, not committed harness config. Sign-in subscriptions are not part of this mode.
+
+Add the header to the harness's existing gateway configuration; do not replace the Run Hack runner key. These are configuration paths, not claims of live BYOK billing verification.
+
+| Harness | Where to add `x-runhack-upstream-key` |
+| --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/llm-gateway-connect.md#send-additional-headers) | Inject `ANTHROPIC_CUSTOM_HEADERS="x-runhack-upstream-key: ${RUNHACK_PROVIDER_KEY}"` in the CLI environment, retaining the gateway base URL and runner credential. |
+| [Codex](https://developers.openai.com/codex/config-reference) | In the configured gateway provider, set `env_http_headers = { "x-runhack-upstream-key" = "RUNHACK_PROVIDER_KEY" }` and keep `env_key` pointing at the runner-key variable. |
+| Cursor | No native way to send this separate header to the gateway was verified. The gateway's BYOK mode is not verified for Cursor. |
+| [Factory / Droid](https://docs.factory.ai/cli/configuration/byok#using-extraheaders) | Add the header to the gateway model's `customModels[].extraHeaders`. Inject its value into private local settings; do not assume `extraHeaders` expands environment references. Keep the runner key in `apiKey`. |
+| [Pi](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/models.md) | In the gateway provider entry in `models.json`, set `headers` to `{"x-runhack-upstream-key":"$RUNHACK_PROVIDER_KEY"}`. Keep the runner key in `apiKey`. |
+| [OpenCode](https://opencode.ai/docs/providers/#requests) | Add `"x-runhack-upstream-key": "{env:RUNHACK_PROVIDER_KEY}"` to the gateway provider's `headers` map (or `options.headers` in older OpenCode configurations using `provider` and `options`). Keep the runner key in the provider's `apiKey` setting. |
+| [T3 Code](https://github.com/pingdotgg/t3code) | For threads using its Codex backend, use the Codex provider configuration above in the backend's `CODEX_HOME`. Other backends need their own support for the header. |
+| Devin | The separate Devin relay below uses the organizer's Devin service credential; the model-proxy BYOK header does not apply to hosted Devin sessions. |
+
 ### Devin prompt relay and ACU usage
 
 - Submit `{"prompt":"…"}` to `POST /api/devin/relay` using the same runner key and motion checks as the model proxy. Set `RUNHACK_DEVIN_RELAY_BINDINGS` to a JSON array of `{orgId,sessionId,teamId}` with one existing session per relay team. The gateway calls the [Devin v3 messages API](https://docs.devin.ai/api-reference/v3/sessions/post-organizations-sessions-messages.md), which can resume a suspended session. The runner cannot select the destination or send as another Devin user. `runhack_devin_relay` logs attribution, eligibility and delivery status without recording prompts or credentials. Direct messages in the Devin UI are not gated.

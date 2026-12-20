@@ -126,6 +126,55 @@ test('passes through Anthropic upstream errors without leaking request credentia
   assert.equal(record.harness, 'claude-code');
 });
 
+test('requires team opt-in and a separate provider key without bypassing the runner and motion gate', async () => {
+  const { start, sample, gap, submit, calls, options } = setup();
+  const upstream = { 'x-runhack-upstream-key': 'fixture-provider-key' };
+  const headers = { ...upstream, authorization: `Bearer ${key}` };
+  assert.equal((await submit('responses', upstream)).status, 401);
+  start();
+  assert.equal((await submit('responses', headers)).status, 403);
+  sample(3);
+  assert.equal((await submit('responses', headers)).status, 403);
+  const env: Record<string, string | undefined> = options.env;
+  env.RUNHACK_BYOK_TEAMS = JSON.stringify(['startup-2']);
+  assert.equal((await submit('responses', headers)).status, 403);
+  env.RUNHACK_BYOK_TEAMS = JSON.stringify([teamId]);
+  const missing = await submit('responses');
+  assert.equal(missing.status, 401);
+  assert.match((await missing.json()).error.message, /must supply.*x-runhack-upstream-key/);
+  assert.equal((await submit('responses', { ...headers, 'x-runhack-upstream-key': ' ' })).status, 401);
+  assert.equal((await submit('responses', { ...headers, 'x-runhack-upstream-key': 'first, second' })).status, 400);
+  assert.equal((await submit('responses', { ...headers, authorization: `Bearer ${teammate}` })).status, 403);
+  gap(FRESH_MS + 1);
+  assert.equal((await submit('responses', headers)).status, 403);
+  assert.equal(calls.length, 0);
+});
+
+test('uses a per-request team provider key only for upstream auth and preserves usage accounting', async () => {
+  const { start, sample, submit, calls, records, race, options } = setup();
+  const env: Record<string, string | undefined> = options.env;
+  env.RUNHACK_BYOK_TEAMS = JSON.stringify([teamId]);
+  delete env.OPENAI_API_KEY;
+  start();
+  sample(3);
+  const openAI = 'fixture-openai-team-key';
+  const anthropic = 'fixture-anthropic-team-key';
+  const result = await submit('responses', { authorization: `Bearer ${key}`, 'x-runhack-upstream-key': openAI });
+  assert.equal(result.status, 200);
+  const other = await submit('messages', { 'x-api-key': key, 'x-runhack-upstream-key': anthropic },
+    { model: `accidentally-copied-${anthropic}` });
+  assert.equal(other.status, 200);
+  assert.deepEqual(Object.fromEntries(new Headers(calls[0].init.headers)), {
+    authorization: `Bearer ${openAI}`, 'content-type': 'application/json',
+  });
+  assert.deepEqual(Object.fromEntries(new Headers(calls[1].init.headers)), {
+    'x-api-key': anthropic, 'content-type': 'application/json', 'anthropic-version': '2023-06-01',
+  });
+  assert.equal((records[1] as { model: string | null }).model, null);
+  assert.deepEqual(snapshot(race, at).usage.byTeam[teamId], { events: 2, input: 14, output: 4 });
+  assert.doesNotMatch(JSON.stringify({ records, activities: race.activities }), /fixture-(openai|anthropic)-team-key/);
+});
+
 test('streams bytes unchanged and accumulates final usage from all three SSE formats', async () => {
   const cases = [
     ['chat/completions', 'data: {"usage":null}\r\n\r\ndata: {"usage":{"prompt_tokens":5,"completion_tokens":3}}\r\n\r\ndata: [DONE]\r\n\r\n'],
