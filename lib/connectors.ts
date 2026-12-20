@@ -1,14 +1,7 @@
-import { timingSafeEqual } from 'node:crypto';
+import { matchesBearer } from './bearer';
 import { RaceError } from './race';
 import type { Activity, Harness, Race } from './race';
 import { number, string } from './store';
-
-export function matchesBearer(header: string | null, secret: string | undefined) {
-  if (!header?.startsWith('Bearer ') || !secret || secret.length < 24) return false;
-  const given = Buffer.from(header.slice(7));
-  const expected = Buffer.from(secret);
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
 
 interface HookBinding { harness: Harness; token: string; teamId: string; memberId: string }
 interface DevinBinding { orgId: string; sessionId: string; accounts: Record<string, { teamId: string; memberId: string }> }

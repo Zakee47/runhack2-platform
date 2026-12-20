@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { matchesBearer, pollDevin } from '../../../../lib/connectors';
+import { matchesBearer } from '../../../../lib/bearer';
+import { pollDevin } from '../../../../lib/connectors';
 import { ingest } from '../../../../lib/race';
 import { failure, sharedRace } from '../../../../lib/store';
 
