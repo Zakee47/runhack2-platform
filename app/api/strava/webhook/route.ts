@@ -18,6 +18,10 @@ function isId(value: unknown) {
 }
 
 export async function POST(request: NextRequest) {
+  const contentLength = request.headers.get('content-length');
+  if (contentLength !== null && Number(contentLength) > 16_384) {
+    return NextResponse.json({ error: 'Request too large.' }, { status: 413 });
+  }
   try {
     const event = await body(request);
     if (!(
