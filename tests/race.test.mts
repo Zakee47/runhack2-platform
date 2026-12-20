@@ -243,6 +243,27 @@ test('stationary prompts immediately start a time penalty; retries cannot extend
   assert.equal(row.metres, row.scoredMetres);
 });
 
+test('a snapshot-generated demo prompt remains reviewable without affecting an actual lap', () => {
+  const race = createRace('demo-timing', now);
+  const teamId = 'startup-5';
+  const memberId = 'startup-5-1';
+  const [finish, ...middle] = race.timing.gates;
+  [finish, ...middle, finish].forEach((gate, index) => {
+    const at = now + 85_000 + index * 15_000;
+    if (index === 2) snapshot(race, now + 105_000);
+    recordSample(race, teamId, memberId, { ...gate, at, accuracy: 5 }, at);
+  });
+  const view = snapshot(race, now + 145_000);
+  const row = view.teams.find(item => item.id === teamId)!;
+  const incident = view.violations.find(item => item.event.id === 'sim-3');
+  assert.equal(incident?.event.teamId, teamId);
+  assert.equal(incident?.reason, 'Not the active runner');
+  assert.equal(incident?.decision, 'pending');
+  assert.equal(row.laps.length, 1);
+  assert.equal(row.scoredMetres, row.metres);
+  assert.equal(incident?.applied, undefined);
+});
+
 test('late incidents stay reviewable without starting a time penalty after the race', () => {
   const race = start();
   const event = human('late', race.endsAt - 1, second);

@@ -123,9 +123,9 @@ export function createRace(id: string, now: number): Race {
       }
     }
   }
-  ingest(race, { id: 'seed-1', teamId: 'startup-2', memberId: 'startup-2-2', harness: 'claude-code', kind: 'human', at: now - 130_000 }, now);
-  ingest(race, { id: 'seed-2', teamId: 'indie-2', memberId: 'indie-2-1', harness: 'devin', kind: 'human', at: now - 75_000 }, now);
-  ingest(race, { id: 'seed-3', teamId: 'indie-3', memberId: 'indie-3-2', harness: 'devin', kind: 'human', at: now - 52_000 }, now);
+  ingestSimulated(race, { id: 'seed-1', teamId: 'startup-2', memberId: 'startup-2-2', harness: 'claude-code', kind: 'human', at: now - 130_000 }, now);
+  ingestSimulated(race, { id: 'seed-2', teamId: 'indie-2', memberId: 'indie-2-1', harness: 'devin', kind: 'human', at: now - 75_000 }, now);
+  ingestSimulated(race, { id: 'seed-3', teamId: 'indie-3', memberId: 'indie-3-2', harness: 'devin', kind: 'human', at: now - 52_000 }, now);
   review(race, 'devin:indie-3:seed-3', 'confirmed', 'points', now - 32_000);
   return race;
 }
@@ -264,6 +264,14 @@ export function eventKey(event: Activity) {
 }
 
 export function ingest(race: Race, event: Activity, now: number) {
+  return recordActivity(race, event, now, true);
+}
+
+export function ingestSimulated(race: Race, event: Activity, now: number) {
+  return recordActivity(race, event, now, false);
+}
+
+function recordActivity(race: Race, event: Activity, now: number, autoPenalty: boolean) {
   requireMember(race, event.teamId, event.memberId);
   if (event.at > now + 2_000) throw new RaceError('Event timestamp is in the future.');
   if (race.activities.some(item => eventKey(item) === eventKey(event))) return false;
@@ -275,7 +283,7 @@ export function ingest(race: Race, event: Activity, now: number) {
     : status === 'Unknown' ? 'Motion unverified' : status;
   if (reason) {
     const violation: Violation = { event, reason, decision: 'pending' };
-    if (now < race.endsAt && (reason === 'Stationary' || reason === 'Not the active runner' || reason === 'No active runner')) {
+    if (autoPenalty && now < race.endsAt && (reason === 'Stationary' || reason === 'Not the active runner' || reason === 'No active runner')) {
       violation.applied = 'time';
       violation.appliedAt = now;
     }
@@ -335,7 +343,7 @@ export function snapshot(race: Race, now: number, chipSimulation = true) {
   const tick = Math.floor((Math.min(now, race.endsAt - 1) - seedStart) / 35_000);
   if (tick > 0) {
     const teamId = `startup-${tick % 18 + 2}`;
-    ingest(race, {
+    ingestSimulated(race, {
       id: `sim-${tick}`, teamId, memberId: `${teamId}-2`, harness: 'codex',
       at: seedStart + tick * 35_000, kind: tick % 3 === 0 ? 'human' : 'usage',
       ...(tick % 3 === 0 ? {} : { inputTokens: 1480 + tick, outputTokens: 390 }),
