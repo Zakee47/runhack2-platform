@@ -39,17 +39,15 @@ function harness(headers: Headers): Harness {
   return modelHarnesses.find(name => name === explicit) ?? agents.find(([pattern]) => pattern.test(agent))?.[1] ?? 'generic';
 }
 
-function upstream(env: ProxyOptions['env'], endpoint: ModelEndpoint) {
+function upstreamUrl(env: ProxyOptions['env'], endpoint: ModelEndpoint) {
   const anthropic = endpoint === 'messages';
-  const key = anthropic ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
-  if (!key) return;
   const base = new URL((anthropic ? env.RUNHACK_ANTHROPIC_BASE_URL : env.RUNHACK_OPENAI_BASE_URL) ||
     (anthropic ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1'));
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   if ((base.protocol !== 'https:' && !(local && base.protocol === 'http:')) ||
     base.username || base.password || base.search || base.hash) throw new Error('Invalid upstream URL.');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${endpoint}`;
-  return { url: base, key };
+  return base;
 }
 
 export async function proxyModel(request: Request, endpoint: ModelEndpoint, options: ProxyOptions) {
@@ -99,6 +97,33 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
 
   let denied = gate();
   if (denied) return error(403, 'permission_error', denied);
+  const rawByokTeams = options.env.RUNHACK_BYOK_TEAMS?.trim();
+  let byokTeams: string[];
+  try {
+    const configured: unknown = JSON.parse(rawByokTeams || '[]');
+    if (!Array.isArray(configured)) throw new Error('Expected an array of team IDs.');
+    byokTeams = configured.map((team: unknown) => {
+      if (typeof team !== 'string') throw new Error('Expected a team ID.');
+      return team.trim();
+    }).filter(Boolean);
+  } catch {
+    return error(503, 'api_error', 'Model proxy BYOK configuration is invalid.');
+  }
+  const knownTeams = new Set(race.teams.map(team => team.id));
+  if ((rawByokTeams && !byokTeams.length) || byokTeams.some(team => !knownTeams.has(team))) {
+    return error(503, 'api_error', 'Model proxy BYOK configuration is invalid.');
+  }
+  const byok = byokTeams.includes(identity.teamId);
+  const suppliedKey = request.headers.get('x-runhack-upstream-key');
+  if (!byok && suppliedKey !== null) {
+    return error(403, 'permission_error', 'This team is not enabled to supply an upstream provider key.');
+  }
+  if (byok && !suppliedKey) {
+    return error(401, 'authentication_error', 'This team must supply its provider key in x-runhack-upstream-key.');
+  }
+  if (suppliedKey && (/[^!-~]/.test(suppliedKey) || suppliedKey.includes(','))) {
+    return error(400, 'invalid_request_error', 'Supply exactly one provider key in x-runhack-upstream-key.');
+  }
   let payload: Record<string, unknown> | undefined;
   try {
     const raw = await readBody(request, 2 * 1024 * 1024);
@@ -106,19 +131,21 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
     payload = object(JSON.parse(raw));
   } catch { /* fall through to the protocol error */ }
   if (!payload) return error(400, 'invalid_request_error', 'Expected a JSON request object.');
-  record.model = typeof payload.model === 'string' ? payload.model.slice(0, 160) : null;
-  let provider;
-  try { provider = upstream(options.env, endpoint); }
+  record.model = typeof payload.model === 'string' && !(suppliedKey && payload.model.includes(suppliedKey))
+    ? payload.model.slice(0, 160) : null;
+  const providerKey = suppliedKey ?? (anthropic ? options.env.ANTHROPIC_API_KEY : options.env.OPENAI_API_KEY);
+  if (!providerKey) return error(503, 'api_error', 'The upstream provider is not configured.');
+  let url;
+  try { url = upstreamUrl(options.env, endpoint); }
   catch { return error(503, 'api_error', 'The upstream provider URL is invalid.'); }
-  if (!provider) return error(503, 'api_error', 'The upstream provider is not configured.');
   const headers = new Headers({ 'content-type': 'application/json' });
   if (anthropic) {
-    if (new URL(request.url).searchParams.get('beta') === 'true') provider.url.searchParams.set('beta', 'true');
-    headers.set('x-api-key', provider.key);
+    if (new URL(request.url).searchParams.get('beta') === 'true') url.searchParams.set('beta', 'true');
+    headers.set('x-api-key', providerKey);
     headers.set('anthropic-version', request.headers.get('anthropic-version') ?? '2023-06-01');
     const beta = request.headers.get('anthropic-beta');
     if (beta) headers.set('anthropic-beta', beta);
-  } else headers.set('authorization', `Bearer ${provider.key}`);
+  } else headers.set('authorization', `Bearer ${providerKey}`);
   if (endpoint === 'chat/completions' && payload.stream === true) {
     payload.stream_options = { ...object(payload.stream_options), include_usage: true };
   }
@@ -127,7 +154,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
   if (denied) return error(403, 'permission_error', denied);
   let result: Response;
   try {
-    result = await options.fetch(provider.url, {
+    result = await options.fetch(url, {
       method: 'POST', headers, body: serialized, cache: 'no-store', redirect: 'error',
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]),
     });
