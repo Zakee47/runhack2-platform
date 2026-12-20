@@ -165,3 +165,18 @@ test('syncs the latest unsynced completed leg before falling back to the latest 
   assert.equal(simulateStravaLeg(race, team, first, now + 33_000), latest);
   assert.equal(simulateStravaLeg(race, team, first, now + 34_000, { legId: 'leg-1' }), earlier);
 });
+
+test('matches an untapped final leg at the cutoff and uses the cutoff for its moving time', () => {
+  const race = start();
+  const before = snapshot(race, race.endsAt - 1).teams.find(item => item.id === team)!;
+  assert.equal(before.completedLegs, 0);
+  assert.throws(() => simulateStravaLeg(race, team, first, race.endsAt - 1, { legId: 'leg-1' }), /completed leg/);
+
+  const sync = simulateStravaLeg(race, team, first, race.endsAt);
+  assert.equal(sync.legId, 'leg-1');
+  assert.equal(sync.movingTimeSec, (race.endsAt - now) / 1000);
+  assert.equal(simulateStravaLeg(race, team, first, race.endsAt + 60_000, { legId: 'leg-1' }), sync);
+  const after = snapshot(race, race.endsAt).teams.find(item => item.id === team)!;
+  assert.equal(after.completedLegs, 1);
+  assert.equal(after.runner, undefined);
+});

@@ -136,9 +136,14 @@ export function requireMember(race: Race, teamId: string, memberId: string) {
   if (!race.members.some(member => member.id === memberId && member.teamId === teamId)) throw new RaceError('Member is not on this team.');
 }
 
-function completedLeg(race: Race, teamId: string, memberId: string, legId?: string, syncedLegIds?: Set<string>) {
+function completedLegEnd(race: Race, leg: Leg, at: number) {
+  const end = leg.end ?? race.endsAt;
+  return end <= at ? end : undefined;
+}
+
+function completedLeg(race: Race, teamId: string, memberId: string, at: number, legId?: string, syncedLegIds?: Set<string>) {
   return race.legs.findLast(leg => leg.teamId === teamId && leg.memberId === memberId &&
-    leg.end !== undefined && (legId === undefined || leg.id === legId) && !syncedLegIds?.has(leg.id));
+    completedLegEnd(race, leg, at) !== undefined && (legId === undefined || leg.id === legId) && !syncedLegIds?.has(leg.id));
 }
 
 function legMetres(race: Race, legId: string) {
@@ -147,7 +152,7 @@ function legMetres(race: Race, legId: string) {
 
 export function recordStravaSync(race: Race, sync: Omit<StravaSync, 'id'>): StravaSync {
   requireMember(race, sync.teamId, sync.memberId);
-  if (sync.legId !== undefined && !completedLeg(race, sync.teamId, sync.memberId, sync.legId)) {
+  if (sync.legId !== undefined && !completedLeg(race, sync.teamId, sync.memberId, sync.syncedAt, sync.legId)) {
     throw new RaceError('Choose a completed leg for this runner.');
   }
   if (!Number.isFinite(sync.distanceMetres) || sync.distanceMetres < 0 ||
@@ -167,14 +172,14 @@ export function simulateStravaLeg(
 ) {
   const syncedLegIds = new Set(race.stravaSyncs.flatMap(sync => sync.legId === undefined ? [] : [sync.legId]));
   const leg = options.legId === undefined
-    ? completedLeg(race, teamId, memberId, undefined, syncedLegIds) ?? completedLeg(race, teamId, memberId)
-    : completedLeg(race, teamId, memberId, options.legId);
+    ? completedLeg(race, teamId, memberId, now, undefined, syncedLegIds) ?? completedLeg(race, teamId, memberId, now)
+    : completedLeg(race, teamId, memberId, now, options.legId);
   if (options.legId !== undefined && !leg) throw new RaceError('Choose a completed leg for this runner.');
   const key = leg ? leg.id : `unmatched-${memberId}`;
   return recordStravaSync(race, {
     activityId: `demo-activity-${key}`, uploadId: `demo-upload-${key}`, teamId, memberId, legId: leg?.id,
     distanceMetres: options.distanceMetres ?? (leg ? Math.round(legMetres(race, leg.id) * 0.98) : 1180),
-    movingTimeSec: options.movingTimeSec ?? (leg?.end === undefined ? 540 : Math.round((leg.end - leg.start) / 1000)),
+    movingTimeSec: options.movingTimeSec ?? (leg ? Math.round(((leg.end ?? race.endsAt) - leg.start) / 1000) : 540),
     syncedAt: now, source: 'simulated',
   });
 }
@@ -346,7 +351,7 @@ export function snapshot(race: Race, now: number) {
       const syncs = stravaSyncs.filter(sync => sync.teamId === team.id);
       const matched = syncs.filter(sync => sync.relayMetres !== null);
       return {
-        ...team, completedLegs: race.legs.filter(leg => leg.teamId === team.id && leg.end !== undefined).length,
+        ...team, completedLegs: race.legs.filter(leg => leg.teamId === team.id && completedLegEnd(race, leg, now) !== undefined).length,
         stravaLegs: syncs.length, stravaMetres: syncs.reduce((total, sync) => total + sync.distanceMetres, 0),
         stravaDelta: matched.length ? matched.reduce((total, sync) => total + sync.distanceMetres - (sync.relayMetres ?? 0), 0) : null,
       };
