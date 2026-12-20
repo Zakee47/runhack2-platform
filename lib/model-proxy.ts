@@ -97,10 +97,19 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
 
   let denied = gate();
   if (denied) return error(403, 'permission_error', denied);
-  let byokTeams: unknown;
-  try { byokTeams = JSON.parse(options.env.RUNHACK_BYOK_TEAMS ?? '[]'); }
-  catch { return error(503, 'api_error', 'Model proxy BYOK configuration is invalid.'); }
-  if (!Array.isArray(byokTeams) || byokTeams.some(team => typeof team !== 'string' || !team.trim())) {
+  let byokTeams: string[];
+  try {
+    const configured: unknown = JSON.parse(options.env.RUNHACK_BYOK_TEAMS ?? '[]');
+    if (!Array.isArray(configured)) throw new Error('Expected an array of team IDs.');
+    byokTeams = configured.map((team: unknown) => {
+      if (typeof team !== 'string') throw new Error('Expected a team ID.');
+      return team.trim();
+    }).filter(Boolean);
+  } catch {
+    return error(503, 'api_error', 'Model proxy BYOK configuration is invalid.');
+  }
+  const knownTeams = new Set(race.teams.map(team => team.id));
+  if (byokTeams.some(team => !knownTeams.has(team))) {
     return error(503, 'api_error', 'Model proxy BYOK configuration is invalid.');
   }
   const byok = byokTeams.includes(identity.teamId);

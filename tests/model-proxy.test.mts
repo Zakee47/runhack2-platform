@@ -175,6 +175,24 @@ test('uses a per-request team provider key only for upstream auth and preserves 
   assert.doesNotMatch(JSON.stringify({ records, activities: race.activities }), /fixture-(openai|anthropic)-team-key/);
 });
 
+test('normalizes BYOK team IDs and rejects invalid configuration before using organizer credentials', async () => {
+  const { start, sample, submit, calls, options } = setup();
+  const env: Record<string, string | undefined> = options.env;
+  start();
+  sample(3);
+  env.RUNHACK_BYOK_TEAMS = JSON.stringify(['indie-2', ' ', ` ${teamId} \t`, '']);
+  const optedIn = await submit('responses');
+  assert.equal(optedIn.status, 401);
+  assert.match((await optedIn.json()).error.message, /must supply.*x-runhack-upstream-key/);
+  for (const invalid of [JSON.stringify(['indie-2', 'missing-team']), JSON.stringify([1]), 'startup-1, indie-2']) {
+    env.RUNHACK_BYOK_TEAMS = invalid;
+    const result = await submit('responses');
+    assert.equal(result.status, 503);
+    assert.equal((await result.json()).error.message, 'Model proxy BYOK configuration is invalid.');
+  }
+  assert.equal(calls.length, 0);
+});
+
 test('streams bytes unchanged and accumulates final usage from all three SSE formats', async () => {
   const cases = [
     ['chat/completions', 'data: {"usage":null}\r\n\r\ndata: {"usage":{"prompt_tokens":5,"completion_tokens":3}}\r\n\r\ndata: [DONE]\r\n\r\n'],
