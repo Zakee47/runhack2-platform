@@ -189,6 +189,27 @@ test('keeps proposals out of scores until review, and can reverse or change sanc
   assert.equal(row(now + lapMs).metres, row(now + lapMs).scoredMetres);
 });
 
+test('withholds a lap spanning a whole time penalty, but scores laps that only touch its boundaries', () => {
+  const race = start();
+  setTrackingMode(race.timing, 'rfid', now);
+  const appliedAt = now + 120_000;
+  const event = human('time-overlap', now, second);
+  ingest(race, event, now);
+  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  for (const at of [now, now + 60_000, now + 300_000, now + 360_000]) crossing(race, at);
+  const row = leaderboard(race, now + 360_000).find(entry => entry.id === team)!;
+  assert.equal(row.laps.length, 3);
+  assert.equal(row.metres - row.scoredMetres, 400);
+
+  const boundary = start();
+  setTrackingMode(boundary.timing, 'rfid', now);
+  ingest(boundary, event, now);
+  review(boundary, eventKey(event), 'confirmed', 'time', appliedAt);
+  for (const at of [now, appliedAt, appliedAt + 120_000, appliedAt + 180_000]) crossing(boundary, at);
+  const boundaryRow = leaderboard(boundary, appliedAt + 180_000).find(entry => entry.id === team)!;
+  assert.equal(boundaryRow.metres - boundaryRow.scoredMetres, 400);
+});
+
 test('matches a simulated Strava activity to a completed leg without affecting score or penalties', () => {
   const race = start();
   phoneLap(race, now);
