@@ -351,7 +351,7 @@ export function snapshot(race: Race, now: number, chipSimulation = true) {
   }).sort((a, b) => b.syncedAt - a.syncedAt);
   return {
     startsAt: race.startsAt, endsAt: race.endsAt, now, minSpeed: race.minSpeed, penaltyMode: race.penaltyMode,
-    trackingMode: race.timing.mode, lapMetres: race.timing.metres, chipSimulation,
+    trackingMode: race.timing.mode, lapMetres: race.timing.metres, minLapSeconds: race.timing.minLapMs / 1000, chipSimulation,
     lapDisagreements: lapDisagreements(race.timing, race.legs, now, race.endsAt),
     teams: leaderboard(race, now).map(team => {
       const syncs = stravaSyncs.filter(sync => sync.teamId === team.id);

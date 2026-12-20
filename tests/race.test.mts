@@ -97,6 +97,22 @@ test('hybrid counts RFID only, matches close phone laps, and flags either unmatc
   assert.equal(snapshot(race, now + 5 * lapMs).teams.find(entry => entry.id === team)!.metres, 6600);
 });
 
+test('a configured 200 m course counts 40-second laps from both sources', () => {
+  const race = start();
+  race.timing.metres = 200;
+  setTrackingMode(race.timing, 'hybrid', now);
+  assert.equal(crossing(race, now), 'armed');
+  for (let i = 0; i <= 8; i++) {
+    const at = now + i * 10_000;
+    const gate = race.timing.gates[i % 4];
+    recordSample(race, team, first, { ...gate, at, accuracy: 5 }, at);
+    if (i && i % 4 === 0) crossing(race, at);
+  }
+  assert.equal(race.timing.laps.filter(lap => lap.source === 'phone').length, 2);
+  assert.equal(race.timing.laps.filter(lap => lap.source === 'rfid').length, 2);
+  assert.equal(leaderboard(race, now + 80_000).find(entry => entry.id === team)!.metres, 6200);
+});
+
 test('demo chip reads obey the minimum lap time and reset progress at mode changes', () => {
   const race = start();
   setTrackingMode(race.timing, 'hybrid', now);

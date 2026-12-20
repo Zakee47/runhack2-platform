@@ -22,7 +22,7 @@ export interface Timing {
   period: number;
   changedAt: number;
   metres: number;
-  minLapMs: number;
+  readonly minLapMs: number;
   gates: Point[];
   laps: Lap[];
   phone: Map<string, Progress>;
@@ -34,7 +34,8 @@ const MATCH_MS = 15_000;
 
 export function createTiming(): Timing {
   return {
-    mode: 'phone-only', period: 0, changedAt: 0, metres: 400, minLapMs: 45_000, laps: [], phone: new Map(), chip: new Map(),
+    mode: 'phone-only', period: 0, changedAt: 0, metres: 400, laps: [], phone: new Map(), chip: new Map(),
+    get minLapMs() { return Math.ceil(this.metres * 45_000 / 400); },
     gates: [{ lat: 37.77, lng: -122.45 }, { lat: 37.7709, lng: -122.45 },
       { lat: 37.7709, lng: -122.44886 }, { lat: 37.77, lng: -122.44886 }],
   };

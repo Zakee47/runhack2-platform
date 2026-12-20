@@ -363,7 +363,7 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
         <p className="fine">{race.lapMetres} m per complete lap. {race.trackingMode === 'hybrid' ? 'RFID scores; phone GPS corroborates.' : race.trackingMode === 'rfid' ? 'RFID crossings score; phones still measure motion.' : 'Ordered phone GPS checkpoints score.'} Changing mode discards in-progress laps, not completed ones.</p>
         {race.chipSimulation && race.trackingMode !== 'phone-only' && <>
           <button className="button secondary" disabled={busy || !team.runner} onClick={() => void submit({ action: 'simulate-chip', teamId })}>Simulate chip read</button>
-          <p className="fine">Selected team: {team.name}. The first crossing starts a lap; allow at least 45 seconds between crossings.</p>
+          <p className="fine">Selected team: {team.name}. The first crossing starts a lap; allow at least {race.minLapSeconds} seconds between crossings.</p>
         </>}
         <LapList laps={team.laps} />
       </div>
