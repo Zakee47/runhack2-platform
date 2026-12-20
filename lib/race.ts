@@ -62,7 +62,7 @@ export interface Violation {
   applied?: PenaltyMode;
   appliedAt?: number;
 }
-export interface DevinConsumption { teamId: string; acus: number }
+export interface DevinConsumption { teamId: string; orgId: string; sessionId: string; lastTotal: number; acus: number }
 
 export interface Race {
   id: string;
