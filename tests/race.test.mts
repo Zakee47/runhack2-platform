@@ -238,6 +238,21 @@ test('withholds a lap spanning a whole time penalty, but scores laps that only t
   assert.equal(boundaryRow.metres - boundaryRow.scoredMetres, 400);
 });
 
+test('credits the next phone lap after the runner waits out a time penalty inside the finish zone', () => {
+  const race = start();
+  const event = human('finish-zone-hold', now, second);
+  const appliedAt = now + 10_000;
+  ingest(race, event, now);
+  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  phoneLap(race, now);
+  const holdEnds = appliedAt + 120_000;
+  recordSample(race, team, first, { ...race.timing.gates[0], at: holdEnds - 5000, accuracy: 5 }, holdEnds - 5000);
+  phoneLap(race, holdEnds);
+  const row = leaderboard(race, holdEnds + lapMs).find(entry => entry.id === team)!;
+  assert.equal(row.laps.length, 2);
+  assert.equal(row.metres - row.scoredMetres, 400);
+});
+
 test('matches a simulated Strava activity to a completed leg without affecting score or penalties', () => {
   const race = start();
   phoneLap(race, now);

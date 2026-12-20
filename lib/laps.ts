@@ -9,6 +9,7 @@ export interface Lap {
   id: number;
   legId: string;
   startedAt: number;
+  creditStartedAt: number;
   at: number;
   source: Source;
   official: boolean;
@@ -16,7 +17,7 @@ export interface Lap {
   period: number;
   simulated: boolean;
 }
-interface Progress { start: number; next: number; insideFinish: boolean }
+interface Progress { enteredAt: number; lastInsideAt: number; next: number; insideFinish: boolean }
 export interface Timing {
   mode: TrackingMode;
   period: number;
@@ -58,9 +59,9 @@ export function distance(a: Point, b: Point) {
   return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 
-function addLap(timing: Timing, leg: Leg, source: Source, startedAt: number, at: number, simulated: boolean) {
+function addLap(timing: Timing, leg: Leg, source: Source, startedAt: number, at: number, simulated: boolean, creditStartedAt = startedAt) {
   timing.laps.push({
-    id: timing.laps.length + 1, legId: leg.id, startedAt, at, source, simulated,
+    id: timing.laps.length + 1, legId: leg.id, startedAt, creditStartedAt, at, source, simulated,
     official: source === 'rfid' || timing.mode === 'phone-only', mode: timing.mode, period: timing.period,
   });
 }
@@ -71,11 +72,14 @@ export function phoneCheckpoint(race: Race, leg: Leg, fix: Fix) {
   const gate = timing.gates.findIndex(point => distance(point, fix) + fix.accuracy <= GATE_RADIUS_METRES);
   const progress = timing.phone.get(leg.id);
   if (gate === 0) {
-    if (progress?.insideFinish) return;
-    if (progress?.next === timing.gates.length && fix.at - progress.start >= timing.minLapMs) {
-      addLap(timing, leg, 'phone', progress.start, fix.at, false);
+    if (progress?.insideFinish) {
+      progress.lastInsideAt = fix.at;
+      return;
     }
-    timing.phone.set(leg.id, { start: fix.at, next: 1, insideFinish: true });
+    if (progress?.next === timing.gates.length && fix.at - progress.enteredAt >= timing.minLapMs) {
+      addLap(timing, leg, 'phone', progress.enteredAt, fix.at, false, progress.lastInsideAt);
+    }
+    timing.phone.set(leg.id, { enteredAt: fix.at, lastInsideAt: fix.at, next: 1, insideFinish: true });
   } else if (progress) {
     if (gate > 0 || distance(timing.gates[0], fix) - fix.accuracy > GATE_RADIUS_METRES) progress.insideFinish = false;
     if (gate === progress.next) progress.next++;

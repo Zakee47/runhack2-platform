@@ -304,7 +304,7 @@ export function leaderboard(race: Race, now: number) {
     const seeded = team.seedMetres + Math.max(0, at - seedStart) / 1000 * team.seedRate;
     const holds = confirmed.flatMap(item => item.applied === 'time' && item.appliedAt != null
       ? [[item.appliedAt, item.appliedAt + NEUTRAL_MS]] : []);
-    const timeMetres = laps.filter(lap => holds.some(([start, end]) => lap.startedAt < end && start < lap.at)).length * race.timing.metres;
+    const timeMetres = laps.filter(lap => holds.some(([start, end]) => lap.creditStartedAt < end && start < lap.at)).length * race.timing.metres;
     const ranges = holds.map(([start, end]) => [Math.max(seedStart, start), Math.min(at, end)])
       .filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
     let until = seedStart;
