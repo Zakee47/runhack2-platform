@@ -61,7 +61,7 @@ export async function relayDevinPrompt(request: Request, options: RelayOptions) 
   const apiKey = options.env.RUNHACK_DEVIN_API_KEY ?? options.env.DEVIN_API_KEY;
   let sessions;
   try {
-    sessions = devinSessionBindings(options.env.RUNHACK_DEVIN_RELAY_BINDINGS ?? options.env.RUNHACK_DEVIN_ACU_BINDINGS, race);
+    sessions = devinSessionBindings(options.env.RUNHACK_DEVIN_RELAY_BINDINGS, race);
   } catch { return finish(503, 'Devin relay configuration is invalid.'); }
   const matches = sessions.filter(session => session.teamId === identity.teamId);
   if (!apiKey || matches.length !== 1) return finish(503, 'The team needs exactly one configured Devin relay session.');

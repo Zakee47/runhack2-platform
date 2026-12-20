@@ -8,7 +8,7 @@ const teamId = 'startup-1';
 const memberId = 'startup-1-1';
 const token = 'fixture-team-key-123456789';
 
-function setup() {
+function setup(envOverrides: Record<string, string | undefined> = {}) {
   const race = createRace('relay', at);
   let now = at;
   let upstreamStatus = 200;
@@ -28,6 +28,7 @@ function setup() {
         { teamId, orgId: 'org-test', sessionId: 'devin-team-one' },
         { teamId: 'startup-2', orgId: 'org-test', sessionId: 'devin-team-two' },
       ]),
+      ...envOverrides,
     },
     fetch: (async (url, init) => {
       calls.push({ url: String(url), init });
@@ -68,6 +69,19 @@ test('requires a team key, the active runner, and fresh eligible motion before r
     controller.close();
   } });
   assert.match((await (await send(undefined, body)).json()).error, /Unknown/);
+  assert.equal(calls.length, 0);
+});
+
+test('does not relay prompts to an ACU-only session', async () => {
+  const { send, start, sample, calls } = setup({
+    RUNHACK_DEVIN_RELAY_BINDINGS: undefined,
+    RUNHACK_DEVIN_ACU_BINDINGS: JSON.stringify([{ teamId, orgId: 'org-test', sessionId: 'devin-monitor-only' }]),
+  });
+  start();
+  sample(3);
+  const response = await send();
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'The team needs exactly one configured Devin relay session.' });
   assert.equal(calls.length, 0);
 });
 
