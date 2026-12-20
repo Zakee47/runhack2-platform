@@ -47,7 +47,7 @@ Set `RUNHACK_SHARED_DEMO=1` on a private, single-process instance. Configure `RU
 
 ### Bring your own provider key (BYOK)
 
-The organizer's provider keys are the default. To require team-supplied keys for selected teams, set server-side `RUNHACK_BYOK_TEAMS` to a JSON array of team IDs, for example `["startup-1"]`. This applies to every runner and model endpoint for those teams.
+The organizer's provider keys are the default. To require team-supplied keys for selected teams, set server-side `RUNHACK_BYOK_TEAMS` to a JSON array of team IDs, for example `["startup-1"]`. This applies to every runner and model endpoint for those teams. Leave the variable unset or blank to use organizer keys for all teams. A non-blank value must list at least one known team and cannot contain unknown team IDs; invalid configuration returns **503** rather than falling back to organizer billing.
 
 Keep using the Run Hack runner key in `Authorization: Bearer …` or `x-api-key`. On **every** model request, send the provider API key separately in `x-runhack-upstream-key`: an OpenAI-compatible provider key for Chat Completions or Responses, or an Anthropic key for Messages. A team outside the list gets **403** if it sends the header. A listed team gets **401** if the header is missing or empty; the proxy never falls back to the organizer's key for that team. Runner and motion checks still apply.
 

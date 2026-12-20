@@ -184,13 +184,19 @@ test('normalizes BYOK team IDs and rejects invalid configuration before using or
   const optedIn = await submit('responses');
   assert.equal(optedIn.status, 401);
   assert.match((await optedIn.json()).error.message, /must supply.*x-runhack-upstream-key/);
-  for (const invalid of [JSON.stringify(['indie-2', 'missing-team']), JSON.stringify([1]), 'startup-1, indie-2']) {
+  for (const invalid of [
+    JSON.stringify(['indie-2', 'missing-team']), JSON.stringify([1]), 'startup-1, indie-2',
+    JSON.stringify([' ', '']), '[]', ' , ',
+  ]) {
     env.RUNHACK_BYOK_TEAMS = invalid;
     const result = await submit('responses');
     assert.equal(result.status, 503);
     assert.equal((await result.json()).error.message, 'Model proxy BYOK configuration is invalid.');
   }
   assert.equal(calls.length, 0);
+  env.RUNHACK_BYOK_TEAMS = ' \t ';
+  assert.equal((await submit('responses')).status, 200);
+  assert.equal(new Headers(calls[0].init.headers).get('authorization'), 'Bearer fake-openai-upstream');
 });
 
 test('streams bytes unchanged and accumulates final usage from all three SSE formats', async () => {
