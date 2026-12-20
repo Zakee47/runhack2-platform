@@ -40,7 +40,7 @@ Evaluate both options under the same conditions: up to 40 active teams, one acti
 
 ## Fair play with either timer
 
-Phones provide motion in both modes. At prompt, approval or managed SSH input time, the proposed gateway checks runner identity, active leg, a fresh compatible motion sample and eligible pace. In a GPS outage, unknown is **not** proof of a violation; block or use a published marshal fallback rather than assume moving or penalize a missing fix. The demo shows review candidates, not a production input gate. Keep agents running autonomously through handoffs and use organizer-approved startup harnesses through the gateway. Record decisions privately, publish only confirmed team-level outcomes, and allow redacted appeals.
+Phones provide motion in both modes. At prompt, approval or managed SSH input time, the proposed gateway checks runner identity, active leg, a fresh compatible motion sample and eligible pace. In a GPS outage, unknown is **not** proof of a violation; block or use a published marshal fallback rather than assume moving or penalize a missing fix. The demo records incidents and automatic time penalties, but does not block agent input. Keep agents running autonomously through handoffs and use organizer-approved startup harnesses through the gateway. Keep incident details private, and allow redacted appeals.
 
 ## Rehearsal and decision
 

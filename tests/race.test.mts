@@ -174,6 +174,8 @@ test('checks timestamped human events separately from background usage and stale
   ingest(race, human('gap', now + 25_000), now + 25_000);
   assert.deepEqual(race.violations.filter(item => item.event.teamId === team).map(item => item.reason),
     ['No active runner', 'Below pace', 'Below pace', 'Motion unverified', 'Not the active runner']);
+  assert.deepEqual(race.violations.filter(item => item.event.teamId === team).map(item => item.applied),
+    ['time', undefined, undefined, undefined, 'time']);
   assert.throws(() => review(race, eventKey(human('stale', now)), 'confirmed', 'points', now), /Missing motion/);
 });
 
@@ -201,20 +203,54 @@ test('phone filtering rejects imprecise and out-of-order fixes and never uses ac
   assert.equal(motionAt(race, leg, now + 10_000).status, 'Unknown');
 });
 
-test('keeps proposals out of scores until review, and can reverse or change sanctions', () => {
+test('automatic time and reviewed points are reversible and do not stack on one incident', () => {
   const race = start();
   const event = human('other', now, second);
   const row = (at: number) => leaderboard(race, at).find(item => item.id === team)!;
-  const before = row(now).score;
   ingest(race, event, now);
-  assert.equal(row(now).score, before);
-  review(race, eventKey(event), 'confirmed', 'points', now);
-  assert.equal(row(now).score, before * 0.95);
-  review(race, eventKey(event), 'confirmed', 'time', now + 1);
   phoneLap(race, now);
-  assert.equal(row(now + lapMs).metres - row(now + lapMs).scoredMetres, 400);
-  review(race, eventKey(event), 'dismissed', 'time', now + lapMs);
+  const pending = row(now + lapMs);
+  assert.equal(pending.deduction, 0);
+  assert.equal(pending.metres - pending.scoredMetres, 400);
+  assert.equal(pending.confirmed, 0);
+  review(race, eventKey(event), 'confirmed', 'time', now + lapMs);
+  assert.equal(race.violations[0].appliedAt, now);
+  review(race, eventKey(event), 'confirmed', 'points', now + lapMs);
+  assert.equal(row(now + lapMs).score, pending.metres / 1000 * pending.projectScore * 0.95);
   assert.equal(row(now + lapMs).metres, row(now + lapMs).scoredMetres);
+  review(race, eventKey(event), 'confirmed', 'time', now + lapMs + 1000);
+  phoneLap(race, now + lapMs + 1000);
+  const nextFinish = now + 2 * lapMs + 1000;
+  assert.equal(row(nextFinish).metres - row(nextFinish).scoredMetres, 400);
+  review(race, eventKey(event), 'dismissed', 'time', nextFinish);
+  assert.equal(row(nextFinish).metres, row(nextFinish).scoredMetres);
+});
+
+test('stationary prompts immediately start a time penalty; retries cannot extend a dismissed penalty', () => {
+  const race = start();
+  recordSample(race, team, first, 0, now);
+  const event = human('stationary', now);
+  const receivedAt = now + 2000;
+  ingest(race, event, receivedAt);
+  assert.equal(race.violations[0].reason, 'Stationary');
+  assert.equal(race.violations[0].decision, 'pending');
+  assert.equal(race.violations[0].applied, 'time');
+  assert.equal(race.violations[0].appliedAt, receivedAt);
+  review(race, eventKey(event), 'dismissed', 'time', receivedAt);
+  assert.equal(ingest(race, event, receivedAt + 1000), false);
+  phoneLap(race, now + 5000);
+  const row = leaderboard(race, now + 5000 + lapMs).find(item => item.id === team)!;
+  assert.equal(row.metres, row.scoredMetres);
+});
+
+test('late incidents stay reviewable without starting a time penalty after the race', () => {
+  const race = start();
+  const event = human('late', race.endsAt - 1, second);
+  ingest(race, event, race.endsAt);
+  assert.equal(race.violations[0].applied, undefined);
+  assert.throws(() => review(race, eventKey(event), 'confirmed', 'time', race.endsAt), /race has ended/);
+  review(race, eventKey(event), 'confirmed', 'points', race.endsAt);
+  assert.equal(leaderboard(race, race.endsAt).find(item => item.id === team)!.deduction, 0.05);
 });
 
 test('withholds a lap spanning a whole time penalty, but scores laps that only touch its boundaries', () => {
@@ -222,8 +258,7 @@ test('withholds a lap spanning a whole time penalty, but scores laps that only t
   setTrackingMode(race.timing, 'rfid', now);
   const appliedAt = now + 120_000;
   const event = human('time-overlap', now, second);
-  ingest(race, event, now);
-  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  ingest(race, event, appliedAt);
   for (const at of [now, now + 60_000, now + 300_000, now + 360_000]) crossing(race, at);
   const row = leaderboard(race, now + 360_000).find(entry => entry.id === team)!;
   assert.equal(row.laps.length, 3);
@@ -231,8 +266,7 @@ test('withholds a lap spanning a whole time penalty, but scores laps that only t
 
   const boundary = start();
   setTrackingMode(boundary.timing, 'rfid', now);
-  ingest(boundary, event, now);
-  review(boundary, eventKey(event), 'confirmed', 'time', appliedAt);
+  ingest(boundary, event, appliedAt);
   for (const at of [now, appliedAt, appliedAt + 120_000, appliedAt + 180_000]) crossing(boundary, at);
   const boundaryRow = leaderboard(boundary, appliedAt + 180_000).find(entry => entry.id === team)!;
   assert.equal(boundaryRow.metres - boundaryRow.scoredMetres, 400);
@@ -242,8 +276,7 @@ test('credits the next phone lap after the runner waits out a time penalty insid
   const race = start();
   const event = human('finish-zone-hold', now, second);
   const appliedAt = now + 10_000;
-  ingest(race, event, now);
-  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  ingest(race, event, appliedAt);
   phoneLap(race, now);
   const holdEnds = appliedAt + 120_000;
   recordSample(race, team, first, { ...race.timing.gates[0], at: holdEnds - 5000, accuracy: 5 }, holdEnds - 5000);

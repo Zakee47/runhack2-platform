@@ -160,7 +160,10 @@ function Board({ race }: { race: Snapshot }) {
         <div className="result result-head" role="row"><span role="columnheader">Rank</span><span role="columnheader">Team / Build</span><span role="columnheader">Official distance</span><span role="columnheader">Judged / 100</span><span role="columnheader">Score</span></div>
         {entries.map((team, index) => <div className="result" role="row" key={team.id}>
           <span className="rank" role="cell">{String(index + 1).padStart(2, '0')}</span>
-          <span className="result-team" role="cell"><strong>{team.name}</strong><small>{team.build}</small>{team.confirmed > 0 && <small className="sanction">{team.confirmed} confirmed · {team.deduction ? `−${Math.round(team.deduction * 100)}% ` : ''}{team.scoredMetres < team.metres ? `${km(team.scoredMetres)} km scored` : ''}</small>}</span>
+          <span className="result-team" role="cell"><strong>{team.name}</strong><small>{team.build}</small>
+            {team.confirmed > 0 && <small className="sanction">{team.confirmed} confirmed{team.deduction > 0 && ` · −${Math.round(team.deduction * 100)}%`}</small>}
+            {team.scoredMetres < team.metres && <small className="sanction">{km(team.scoredMetres)} km scored</small>}
+          </span>
           <span role="cell"><strong>{km(team.metres)}</strong><small> km</small>
             <LapList laps={team.laps} />
             <small className="strava-cross-check">{team.stravaLegs ? `Strava demo ${km(team.stravaMetres)} km` : 'Strava demo —'}
@@ -342,7 +345,7 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
   const exchange = race.exchanges[teamId];
   return <>
     <div className="page-intro"><p className="eyebrow">03 / ORGANIZER DESK</p><h1>Race control.</h1><p>Review suspected rule breaks, manage handoffs, and keep both tracks moving.</p></div>
-    <section className="stats" aria-label="Operations totals"><Stat label="Pending reviews" value={String(pending)} hint="No score change until confirmed" />
+    <section className="stats" aria-label="Operations totals"><Stat label="Pending reviews" value={String(pending)} hint="Includes automatic time penalties" />
       <Stat label="Agent events" value={String(race.usage.events)} hint="Human, autonomous and usage events" />
       <Stat label="Tokens reported" value={(race.usage.input + race.usage.output).toLocaleString()} hint={`${race.usage.input.toLocaleString()} in · ${race.usage.output.toLocaleString()} out · optional`} /></section>
     <section className="panels">
@@ -367,11 +370,9 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
         </>}
         <LapList laps={team.laps} />
       </div>
-      <div className="panel"><h2>Proposed penalties</h2>
-        <label>Default for new findings<select disabled={busy} value={race.penaltyMode} onChange={event => void submit({ action: 'penalty-mode', mode: event.target.value })}>
-          <option value="points">Dock 5% of base points</option><option value="time">2-minute non-credit interval</option>
-        </select></label>
-        <p className="fine">An automatic proposal is not a finding of guilt. Confirm only with corroboration; dismiss ambiguous motion or change the sanction before applying it. The time interval starts when you confirm it; never ask a runner to run extra.</p>
+      <div className="panel"><h2>Penalty policy</h2>
+        <p className="fine">Prompting while stationary or by anyone other than the active runner triggers a 2-minute no-credit interval. Below-pace prompts go to review; missing motion alone cannot be penalized.</p>
+        <p className="fine">Only a marshal can dock points after review. Choosing points replaces any time penalty for that incident. Dismiss an incorrect finding to restore credit; never ask a runner to run extra.</p>
       </div>
     </section>
     <section className="board" aria-labelledby="timing-review">
@@ -398,17 +399,20 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
 }
 
 function Incident({ item, race, submit, busy }: { item: Violation; race: Snapshot; submit: Submit; busy: boolean }) {
-  const [mode, setMode] = useState<PenaltyMode>(item.applied ?? item.proposed ?? race.penaltyMode);
+  const [mode, setMode] = useState<PenaltyMode>(item.applied ?? 'points');
   const team = race.teams.find(entry => entry.id === item.event.teamId) as Standing;
   const name = race.members.find(member => member.id === item.event.memberId)?.name;
   const change = (decision: 'confirmed' | 'dismissed') => void submit({ action: 'review', decision, id: eventKey(item.event), mode });
   return <article className="incident">
-    <div><span className={`verdict verdict-${item.decision}`}>{item.decision}</span><h3>{item.reason}</h3><p>{team.name} · {name} · {item.event.harness} · {eventClock(item.event.at, race.startsAt)} demo race time</p></div>
+    <div><span className={`verdict verdict-${item.decision}`}>{item.decision}</span><h3>{item.reason}</h3><p>{team.name} · {name} · {item.event.harness} · {eventClock(item.event.at, race.startsAt)} demo race time</p>
+      {item.applied === 'time' && <p>{item.decision === 'pending' ? 'Automatic time penalty applied' : 'Time penalty confirmed'}</p>}
+      {item.applied === 'points' && <p>Points deduction confirmed</p>}
+    </div>
     <div className="incident-actions">
-      {item.proposed && <label>Sanction<select value={mode} onChange={event => setMode(event.target.value as PenaltyMode)}><option value="points">Dock points</option><option value="time">Track-time</option></select></label>}
+      {item.reason !== 'Motion unverified' && <label>Sanction<select value={mode} onChange={event => setMode(event.target.value as PenaltyMode)}><option value="points">Dock points</option><option value="time">Track-time</option></select></label>}
       <div className="actions">
-        {item.proposed && <button className="button" disabled={busy || (item.decision === 'confirmed' && item.applied === mode)} onClick={() => change('confirmed')}>{item.decision === 'confirmed' ? 'Override' : 'Confirm'}</button>}
-        <button className="button secondary" disabled={busy || item.decision === 'dismissed'} onClick={() => change('dismissed')}>{item.decision === 'confirmed' ? 'Reverse' : 'Dismiss'}</button>
+        {item.reason !== 'Motion unverified' && <button className="button" disabled={busy || (item.decision === 'confirmed' && item.applied === mode)} onClick={() => change('confirmed')}>{item.decision === 'confirmed' ? 'Override' : 'Confirm'}</button>}
+        <button className="button secondary" disabled={busy || item.decision === 'dismissed'} onClick={() => change('dismissed')}>{item.applied ? 'Reverse' : 'Dismiss'}</button>
       </div>
     </div>
   </article>;

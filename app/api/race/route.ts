@@ -50,10 +50,6 @@ export async function POST(request: NextRequest) {
           harness: 'devin', kind: input.kind, ...(input.kind === 'autonomous' ? { inputTokens: 1250, outputTokens: 415 } : {}),
         }, now);
         break;
-      case 'penalty-mode':
-        if (input.mode !== 'points' && input.mode !== 'time') throw new RaceError('Invalid penalty mode.');
-        race.penaltyMode = input.mode;
-        break;
       case 'tracking-mode': {
         const mode = trackingModes.find(mode => mode === input.mode);
         if (!mode) throw new RaceError('Invalid tracking mode.');
