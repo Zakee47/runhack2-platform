@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { matchesBearer } from './bearer.ts';
 import { object, sseUsage, usageReader } from './model-usage.ts';
 import type { ModelUsage } from './model-usage.ts';
-import { activeLeg, ingest, modelHarnesses, motionAt } from './race.ts';
+import { ingest, modelHarnesses } from './race.ts';
 import type { Harness, Motion, Race } from './race.ts';
+import { binding, eligibility, readBody } from './runner-gateway.ts';
 
 export type ModelEndpoint = 'chat/completions' | 'responses' | 'messages';
-interface Binding { token: string; teamId: string; memberId: string; harness?: Harness }
 interface ProxyOptions {
   race: () => Race | undefined;
   env: Record<string, string | undefined>;
@@ -40,21 +39,6 @@ function harness(headers: Headers): Harness {
   return modelHarnesses.find(name => name === explicit) ?? agents.find(([pattern]) => pattern.test(agent))?.[1] ?? 'generic';
 }
 
-function binding(headers: Headers, raw: string | undefined) {
-  const auth = headers.get('authorization');
-  const apiKey = headers.get('x-api-key');
-  if (!auth && !apiKey) return;
-  const list: unknown = JSON.parse(raw ?? '[]');
-  if (!Array.isArray(list)) throw new Error('Invalid model bindings.');
-  const matches = (list as Binding[]).filter(item => item && typeof item.token === 'string' &&
-    (!auth || matchesBearer(auth, item.token)) && (!apiKey || matchesBearer(`Bearer ${apiKey}`, item.token)));
-  if (matches.length !== 1) return;
-  const item = matches[0];
-  if (typeof item.teamId !== 'string' || typeof item.memberId !== 'string' ||
-    (item.harness !== undefined && !modelHarnesses.includes(item.harness))) throw new Error('Invalid model binding.');
-  return item;
-}
-
 function upstream(env: ProxyOptions['env'], endpoint: ModelEndpoint) {
   const anthropic = endpoint === 'messages';
   const key = anthropic ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
@@ -66,25 +50,6 @@ function upstream(env: ProxyOptions['env'], endpoint: ModelEndpoint) {
     base.username || base.password || base.search || base.hash) throw new Error('Invalid upstream URL.');
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/${endpoint}`;
   return { url: base, key };
-}
-
-async function readBody(request: Request) {
-  const max = 2 * 1024 * 1024;
-  if (Number(request.headers.get('content-length')) > max) return null;
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = '';
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return text + decoder.decode();
-      size += value.byteLength;
-      if (size > max) { await reader.cancel(); return null; }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally { reader.releaseLock(); }
 }
 
 export async function proxyModel(request: Request, endpoint: ModelEndpoint, options: ProxyOptions) {
@@ -99,7 +64,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
   const readUsage = usageReader(usage, anthropic);
   let logged = false;
   let race: Race | undefined;
-  let identity: Binding | undefined;
+  let identity: ReturnType<typeof binding>;
   function finish(status: number, outcome: RequestRecord['outcome']) {
     if (logged) return;
     logged = true;
@@ -127,22 +92,16 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
   function gate() {
     at = options.now();
     record.utc = new Date(at).toISOString();
-    record.motion = 'Unknown';
-    if (at < race!.startsAt || at >= race!.endsAt) return 'The race is not active.';
-    const leg = activeLeg(race!, identity!.teamId, at);
-    if (leg?.memberId !== identity!.memberId ||
-      !race!.members.some(member => member.teamId === identity!.teamId && member.id === identity!.memberId)) {
-      return 'The key must belong to the current active runner.';
-    }
-    record.motion = motionAt(race!, leg, at).status;
-    if (record.motion !== 'Moving') return `Fresh eligible motion is required (current state: ${record.motion}).`;
+    const { motion, denied } = eligibility(race!, identity!, at);
+    record.motion = motion;
+    return denied;
   }
 
   let denied = gate();
   if (denied) return error(403, 'permission_error', denied);
   let payload: Record<string, unknown> | undefined;
   try {
-    const raw = await readBody(request);
+    const raw = await readBody(request, 2 * 1024 * 1024);
     if (raw === null) return error(413, anthropic ? 'request_too_large' : 'invalid_request_error', 'Request exceeds the 2 MiB limit.');
     payload = object(JSON.parse(raw));
   } catch { /* fall through to the protocol error */ }

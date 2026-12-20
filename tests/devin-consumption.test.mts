@@ -3,7 +3,7 @@ import test from 'node:test';
 import { importDevinConsumption } from '../lib/devin-consumption.ts';
 import { createRace, snapshot } from '../lib/race.ts';
 
-test('imports Enterprise session ACUs separately from tokens and replaces totals on repeat polls', async () => {
+test('imports session ACU deltas separately from tokens without double-counting repeated or older polls', async () => {
   const now = Date.UTC(2027, 3, 10, 21);
   const race = createRace('acu', now);
   const env = { DEVIN_API_KEY: 'fixture-devin-key', RUNHACK_DEVIN_ACU_BINDINGS: JSON.stringify([
@@ -13,18 +13,23 @@ test('imports Enterprise session ACUs separately from tokens and replaces totals
   let nextTotal = 1.5;
   let status = 200;
   const request: typeof fetch = async (url, init) => {
-    assert.match(String(url), /^https:\/\/api\.devin\.ai\/v3\/organizations\/org-test\/consumption\/daily\/sessions\/devin-[ab]$/);
+    assert.match(String(url), /^https:\/\/api\.devin\.ai\/v3\/organizations\/org-test\/sessions\/devin-[ab]$/);
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-devin-key');
-    return Response.json({ total_acus: nextTotal, consumption_by_date: [] }, { status });
+    return Response.json({ acus_consumed: nextTotal }, { status });
   };
   assert.deepEqual(await importDevinConsumption(race, env, request), { imported: 2 });
   const baseline = snapshot(race, now);
-  assert.deepEqual(baseline.devinAcusByTeam, { 'startup-1': 3 });
+  assert.deepEqual(baseline.devinAcusByTeam, { 'startup-1': 0 });
   nextTotal = 2.5;
   assert.deepEqual(await importDevinConsumption(race, env, request), { imported: 2 });
-  assert.deepEqual(snapshot(race, now).devinAcusByTeam, { 'startup-1': 5 });
+  assert.deepEqual(snapshot(race, now).devinAcusByTeam, { 'startup-1': 2 });
+  for (const polled of [2.5, 2, 2.5]) {
+    nextTotal = polled;
+    assert.deepEqual(await importDevinConsumption(race, env, request), { imported: 2 });
+    assert.deepEqual(snapshot(race, now).devinAcusByTeam, { 'startup-1': 2 });
+  }
   assert.deepEqual(snapshot(race, now).usage, baseline.usage);
   status = 401;
   await assert.rejects(importDevinConsumption(race, env, request), /HTTP 401/);
-  assert.deepEqual(snapshot(race, now).devinAcusByTeam, { 'startup-1': 5 });
+  assert.deepEqual(snapshot(race, now).devinAcusByTeam, { 'startup-1': 2 });
 });
