@@ -54,6 +54,8 @@ h2{font-size:1.55rem;letter-spacing:-.055em;line-height:1.12}
 .result-team strong,.result-team small,.teams-live small{display:block}
 .result-team small.sanction{color:var(--red)}
 .strava-cross-check{display:block;margin-top:3px;font-size:.69rem}
+.lap-sources{margin-top:3px;font-size:.69rem;overflow-wrap:anywhere}
+.lap-sources ol{margin:4px 0;padding:0;list-style-position:inside}
 .strava-recap label{margin-top:10px;max-width:48rem}
 .strava-recap textarea{padding:9px 10px;border:1px solid #aab7bf;border-radius:6px;font:inherit;font-weight:400}
 .strava-legs{padding-left:18px;margin:10px 0 16px}

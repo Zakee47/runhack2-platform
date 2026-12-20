@@ -15,9 +15,23 @@ function get(id: string) {
     for (const [key, existing] of races) if (existing.endsAt + 60 * 60_000 < now) races.delete(key);
     if (races.size >= 60) throw new RaceError('Preview is at capacity. Try again later.');
     race = createRace(id, now);
+    if (process.env.RUNHACK_PHONE_GATES) {
+      const gates = JSON.parse(process.env.RUNHACK_PHONE_GATES) as unknown;
+      if (!Array.isArray(gates) || gates.length < 3 || gates.length > 12) throw new RaceError('Invalid phone course configuration.');
+      race.timing.gates = gates.map(gate => {
+        if (!Array.isArray(gate) || gate.length !== 2) throw new RaceError('Invalid phone checkpoint.');
+        return { lat: number(gate[0], 'checkpoint latitude', -90, 90), lng: number(gate[1], 'checkpoint longitude', -180, 180) };
+      });
+    }
+    const lapMetres = process.env.RUNHACK_LAP_METRES;
+    if (lapMetres !== undefined) race.timing.metres = number(Number(lapMetres), 'course length', 100, 5000);
     races.set(id, race);
   }
   return race;
+}
+
+export function chipSimulationEnabled() {
+  return !process.env.RUNHACK_RFID_TOKEN;
 }
 
 export function sharedRace() {
