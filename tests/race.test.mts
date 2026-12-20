@@ -54,6 +54,18 @@ test('credits an ordered phone lap only and does not carry a partial lap through
   assert.deepEqual(row.laps.map(lap => [lap.source, lap.legId]), [['phone', 'leg-1']]);
 });
 
+test('starts the phone lap clock on finish-zone entry, not on later fixes inside it', () => {
+  const race = start();
+  for (const [gate, offset, accuracy = 5] of [
+    [0, 0], [1, 4000, 30], [0, 8000], [1, 20_000], [2, 32_000], [3, 44_000], [0, 52_000], [0, 60_000],
+    [1, 72_000], [2, 84_000], [3, 96_000], [0, 104_000],
+  ]) {
+    const at = now + offset;
+    recordSample(race, team, first, { ...race.timing.gates[gate], at, accuracy }, at);
+  }
+  assert.deepEqual(race.timing.laps.map(lap => [lap.startedAt - now, lap.at - now]), [[0, 52_000], [52_000, 104_000]]);
+});
+
 test('rejects missing, inaccurate and out-of-order phone gates', () => {
   const race = start();
   const { gates } = race.timing;

@@ -16,7 +16,7 @@ export interface Lap {
   period: number;
   simulated: boolean;
 }
-interface Progress { start: number; next: number }
+interface Progress { start: number; next: number; insideFinish: boolean }
 export interface Timing {
   mode: TrackingMode;
   period: number;
@@ -31,6 +31,7 @@ export interface Timing {
 
 export const demoFinishReader = 'demo-finish';
 const MATCH_MS = 15_000;
+const GATE_RADIUS_METRES = 25;
 
 export function createTiming(): Timing {
   return {
@@ -67,17 +68,18 @@ function addLap(timing: Timing, leg: Leg, source: Source, startedAt: number, at:
 export function phoneCheckpoint(race: Race, leg: Leg, fix: Fix) {
   const timing = race.timing;
   if (timing.mode === 'rfid' || fix.at < timing.changedAt || fix.at >= race.endsAt || fix.accuracy > 15) return;
-  const gate = timing.gates.findIndex(point => distance(point, fix) + fix.accuracy <= 25);
+  const gate = timing.gates.findIndex(point => distance(point, fix) + fix.accuracy <= GATE_RADIUS_METRES);
   const progress = timing.phone.get(leg.id);
   if (gate === 0) {
+    if (progress?.insideFinish) return;
     if (progress?.next === timing.gates.length && fix.at - progress.start >= timing.minLapMs) {
       addLap(timing, leg, 'phone', progress.start, fix.at, false);
     }
-    timing.phone.set(leg.id, { start: fix.at, next: 1 });
-  } else if (progress && gate === progress.next) {
-    progress.next++;
-  } else if (progress && gate > progress.next) {
-    timing.phone.delete(leg.id);
+    timing.phone.set(leg.id, { start: fix.at, next: 1, insideFinish: true });
+  } else if (progress) {
+    if (gate > 0 || distance(timing.gates[0], fix) - fix.accuracy > GATE_RADIUS_METRES) progress.insideFinish = false;
+    if (gate === progress.next) progress.next++;
+    else if (gate > progress.next) timing.phone.delete(leg.id);
   }
 }
 
