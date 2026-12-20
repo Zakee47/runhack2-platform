@@ -4,16 +4,36 @@ export function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-export function readUsage(value: unknown, usage: ModelUsage) {
-  const data = object(value);
-  const counters = object(data?.usage) ?? object(object(data?.response)?.usage) ?? object(object(data?.message)?.usage);
-  const input = counters?.input_tokens ?? counters?.prompt_tokens;
-  const output = counters?.output_tokens ?? counters?.completion_tokens;
-  if (typeof input === 'number' && Number.isSafeInteger(input) && input >= 0) usage.inputTokens = input;
-  if (typeof output === 'number' && Number.isSafeInteger(output) && output >= 0) usage.outputTokens = output;
+function tokenCount(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-export function sseUsage(usage: ModelUsage) {
+export function usageReader(usage: ModelUsage, anthropic: boolean) {
+  let uncached: number | undefined;
+  let cacheRead: number | undefined;
+  let cacheWritten: number | undefined;
+  return (value: unknown) => {
+    const data = object(value);
+    const counters = object(data?.usage) ?? object(object(data?.response)?.usage) ?? object(object(data?.message)?.usage);
+    if (!counters) return;
+    const output = tokenCount(counters.output_tokens ?? counters.completion_tokens);
+    if (output !== undefined) usage.outputTokens = output;
+    const input = tokenCount(counters.input_tokens ?? counters.prompt_tokens);
+    if (!anthropic) {
+      if (input !== undefined) usage.inputTokens = input;
+      return;
+    }
+    uncached = input ?? uncached;
+    cacheRead = tokenCount(counters.cache_read_input_tokens) ?? cacheRead;
+    cacheWritten = tokenCount(counters.cache_creation_input_tokens) ?? cacheWritten;
+    if (uncached !== undefined || cacheRead !== undefined || cacheWritten !== undefined) {
+      const total = tokenCount((uncached ?? 0) + (cacheRead ?? 0) + (cacheWritten ?? 0));
+      if (total !== undefined) usage.inputTokens = total;
+    }
+  };
+}
+
+export function sseUsage(readUsage: (value: unknown) => void) {
   const decoder = new TextDecoder();
   let buffer = '';
   let data: string[] = [];
@@ -23,7 +43,7 @@ export function sseUsage(usage: ModelUsage) {
   function line(text: string) {
     if (!text) {
       if (!skipping && data.length) {
-        try { readUsage(JSON.parse(data.join('\n')), usage); } catch { /* non-JSON SSE marker */ }
+        try { readUsage(JSON.parse(data.join('\n'))); } catch { /* non-JSON SSE marker */ }
       }
       data = [];
       size = 0;

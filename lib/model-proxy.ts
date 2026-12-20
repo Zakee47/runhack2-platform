@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { matchesBearer } from './bearer.ts';
-import { object, readUsage, sseUsage } from './model-usage.ts';
+import { object, sseUsage, usageReader } from './model-usage.ts';
 import type { ModelUsage } from './model-usage.ts';
 import { activeLeg, ingest, modelHarnesses, motionAt } from './race.ts';
 import type { Harness, Motion, Race } from './race.ts';
@@ -96,6 +96,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
     teamId: null, runnerId: null, motion: 'Unknown', model: null, status: 500, outcome: 'rejected',
   };
   const usage: ModelUsage = {};
+  const readUsage = usageReader(usage, anthropic);
   let logged = false;
   let race: Race | undefined;
   let identity: Binding | undefined;
@@ -183,7 +184,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
   const outcome = result.ok ? 'complete' : 'upstream-error';
   if (result.body && outgoing.get('content-type')?.includes('text/event-stream')) {
     const reader = result.body.getReader();
-    const inspect = sseUsage(usage);
+    const inspect = sseUsage(readUsage);
     return new Response(new ReadableStream<Uint8Array>({
       async pull(controller) {
         try {
@@ -204,7 +205,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
   try {
     const bytes = result.body ? await result.arrayBuffer() : null;
     if (bytes && result.ok) {
-      try { readUsage(JSON.parse(new TextDecoder().decode(bytes)), usage); } catch { /* upstream provided no JSON usage */ }
+      try { readUsage(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* upstream provided no JSON usage */ }
     }
     finish(result.status, outcome);
     return new Response(bytes, init);

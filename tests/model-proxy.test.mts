@@ -150,6 +150,29 @@ test('streams bytes unchanged and accumulates final usage from all three SSE for
   }
 });
 
+test('includes Anthropic cache reads and writes in JSON and cumulative SSE input totals', async () => {
+  const counters = { input_tokens: 2, cache_read_input_tokens: 10, cache_creation_input_tokens: 6, output_tokens: 1 };
+  const stream = [
+    { type: 'message_start', message: { usage: counters } },
+    { type: 'message_delta', usage: { input_tokens: 3, cache_read_input_tokens: null, output_tokens: 4 } },
+  ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+  for (const streaming of [false, true]) {
+    const { start, sample, submit, records, race } = setup(() => streaming
+      ? new Response(stream, { headers: { 'content-type': 'text/event-stream' } })
+      : Response.json({ usage: { ...counters, output_tokens: 4 } }));
+    start();
+    sample(3);
+    const result = await submit('messages', undefined, { model: 'fixture', stream: streaming });
+    assert.equal(result.status, 200);
+    await result.text();
+    const input = streaming ? 19 : 18;
+    const record = records[0] as { inputTokens: number; outputTokens: number };
+    assert.equal(record.inputTokens, input);
+    assert.equal(record.outputTokens, 4);
+    assert.deepEqual(snapshot(race, at).usage.byTeam[teamId], { events: 1, input, output: 4 });
+  }
+});
+
 test('cancels the upstream stream and does not manufacture missing usage', async () => {
   let cancelled = false;
   const { start, sample, submit, records, race } = setup(() => new Response(new ReadableStream({
