@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { matchesBearer } from '../../../lib/connectors';
+import { matchesBearer } from '../../../lib/bearer';
 import { recordChipRead } from '../../../lib/laps';
 import { body, failure, number, sharedRace, string } from '../../../lib/store';
 

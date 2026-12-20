@@ -3,7 +3,8 @@ import type { Timing } from './laps.ts';
 
 export const tracks = ['Startup', 'Indie'] as const;
 export const harnesses = ['devin', 'claude-code', 'codex', 'cursor', 'generic'] as const;
-export type Harness = typeof harnesses[number];
+export const modelHarnesses = [...harnesses, 'factory', 'pi', 'opencode', 't3'] as const;
+export type Harness = typeof modelHarnesses[number];
 export type Track = typeof tracks[number];
 export type Motion = 'Moving' | 'Below pace' | 'Stationary' | 'Unknown';
 export type PenaltyMode = 'points' | 'time';
@@ -61,6 +62,8 @@ export interface Violation {
   applied?: PenaltyMode;
   appliedAt?: number;
 }
+export interface DevinConsumption { teamId: string; acus: number }
+
 export interface Race {
   id: string;
   startsAt: number;
@@ -73,6 +76,7 @@ export interface Race {
   samples: Sample[];
   activities: Activity[];
   stravaSyncs: StravaSync[];
+  devinConsumption: DevinConsumption[];
   violations: Violation[];
   exchanges: Map<string, { code: string; expires: number }>;
 }
@@ -98,7 +102,7 @@ export function createRace(id: string, now: number): Race {
   const race: Race = {
     id, startsAt: now - 67 * 60_000, endsAt: now - 67 * 60_000 + DURATION,
     minSpeed: 1.4, timing: createTiming(), teams: [], members: [], legs: [],
-    samples: [], activities: [], stravaSyncs: [], violations: [], exchanges: new Map(),
+    samples: [], activities: [], stravaSyncs: [], devinConsumption: [], violations: [], exchanges: new Map(),
   };
   for (const track of tracks) {
     for (let index = 0; index < 20; index++) {
@@ -359,6 +363,8 @@ export function snapshot(race: Race, now: number, chipSimulation = true) {
     total.events++; total.input += input; total.output += output;
   }
   const legsById = new Map(race.legs.map(leg => [leg.id, leg]));
+  const devinAcusByTeam: Record<string, number> = {};
+  for (const { teamId, acus } of race.devinConsumption) devinAcusByTeam[teamId] = (devinAcusByTeam[teamId] ?? 0) + acus;
   const stravaSyncs = race.stravaSyncs.filter(sync => sync.source === 'simulated').map(sync => {
     const leg = sync.legId === undefined ? undefined : legsById.get(sync.legId);
     return { ...sync, relayMetres: leg ? legMetres(race, leg) : null };
@@ -378,6 +384,7 @@ export function snapshot(race: Race, now: number, chipSimulation = true) {
     }),
     stravaSyncs, members: race.members, violations: race.violations, exchanges: Object.fromEntries(race.exchanges),
     usage: { ...total, byTeam },
+    devinAcusByTeam,
   };
 }
 
