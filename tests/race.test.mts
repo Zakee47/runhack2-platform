@@ -3,6 +3,7 @@ import test from 'node:test';
 import { browserOrigin } from '../lib/origin.ts';
 import { activeLeg, createRace, endLeg, eventKey, ingest, leaderboard, motionAt, openExchange, recordSample, review, startLeg } from '../lib/race.ts';
 import type { Activity } from '../lib/race.ts';
+import { recordStravaSync, simulateStravaLeg, snapshot } from '../lib/race.ts';
 
 const now = Date.UTC(2027, 3, 10, 21);
 const team = 'startup-1';
@@ -102,4 +103,49 @@ test('keeps proposals out of scores until review, and can reverse or change sanc
   assert.equal(row(now + 6000).metres - row(now + 6000).scoredMetres, 10);
   review(race, eventKey(event), 'dismissed', 'time', now + 6000);
   assert.equal(row(now + 6000).metres, row(now + 6000).scoredMetres);
+});
+
+test('matches a simulated Strava activity to a completed leg without affecting score or penalties', () => {
+  const race = start();
+  recordSample(race, team, first, 2, now);
+  recordSample(race, team, first, 2, now + 10_000);
+  endLeg(race, team, first, now + 11_000);
+  const at = now + 12_000;
+  const before = snapshot(race, at);
+  const row = (value: typeof before) => value.teams.find(item => item.id === team)!;
+  const sync = simulateStravaLeg(race, team, first, at, { distanceMetres: 19 });
+  assert.equal(sync.legId, 'leg-1');
+  assert.equal(simulateStravaLeg(race, team, first, at + 1, { distanceMetres: 200 }), sync);
+  const after = snapshot(race, at + 1);
+  assert.equal(row(after).completedLegs, 1);
+  assert.equal(row(after).stravaMetres, row(before).stravaMetres + 19);
+  assert.equal(row(after).stravaLegs, row(before).stravaLegs + 1);
+  assert.equal(row(after).stravaDelta, -1);
+  assert.equal(after.stravaSyncs[0].relayMetres, 20);
+  for (const key of ['metres', 'scoredMetres', 'score', 'confirmed'] as const) {
+    assert.equal(row(after)[key], row(before)[key]);
+  }
+  assert.equal(after.violations.length, 3);
+});
+
+test('keeps unmatched demo activities separate and never exposes webhook data in the demo snapshot', () => {
+  const race = createRace('test', now);
+  const teamId = 'indie-4';
+  const memberId = 'indie-4-2';
+  const view = () => snapshot(race, now);
+  const standing = () => view().teams.find(item => item.id === teamId)!;
+  assert.equal(standing().stravaLegs, 0);
+  assert.equal(standing().stravaMetres, 0);
+  const demo = simulateStravaLeg(race, teamId, memberId, now);
+  assert.equal(demo.distanceMetres, 1180);
+  assert.equal(demo.legId, undefined);
+  assert.equal(standing().stravaDelta, null);
+  const payload = { teamId, memberId, source: 'webhook' as const, activityId: '123', distanceMetres: 400, movingTimeSec: 180, syncedAt: now };
+  const real = recordStravaSync(race, payload);
+  assert.equal(recordStravaSync(race, { ...payload, distanceMetres: 500 }), real);
+  assert.equal(standing().stravaMetres, demo.distanceMetres);
+  assert.ok(!view().stravaSyncs.some(sync => sync.activityId === real.activityId));
+  assert.throws(() => recordStravaSync(race, { ...payload, memberId: first }), /not on this team/);
+  assert.throws(() => recordStravaSync(race, { ...payload, activityId: '456', distanceMetres: -1 }), /Invalid Strava distance/);
+  assert.throws(() => simulateStravaLeg(race, teamId, memberId, now, { legId: 'seed-indie-4' }), /completed leg/);
 });

@@ -39,6 +39,18 @@ export interface Activity {
   inputTokens?: number;
   outputTokens?: number;
 }
+export interface StravaSync {
+  id: string;
+  activityId: string;
+  uploadId?: string;
+  teamId: string;
+  memberId: string;
+  legId?: string;
+  distanceMetres: number;
+  movingTimeSec: number;
+  syncedAt: number;
+  source: 'webhook' | 'simulated';
+}
 export interface Violation {
   event: Activity;
   reason: 'No active runner' | 'Not the active runner' | 'Stationary' | 'Below pace' | 'Motion unverified';
@@ -58,6 +70,7 @@ export interface Race {
   legs: Leg[];
   samples: Sample[];
   activities: Activity[];
+  stravaSyncs: StravaSync[];
   violations: Violation[];
   exchanges: Map<string, { code: string; expires: number }>;
 }
@@ -83,7 +96,7 @@ export function createRace(id: string, now: number): Race {
   const race: Race = {
     id, startsAt: now - 67 * 60_000, endsAt: now - 67 * 60_000 + DURATION,
     minSpeed: 1.4, penaltyMode: 'points', teams: [], members: [], legs: [],
-    samples: [], activities: [], violations: [], exchanges: new Map(),
+    samples: [], activities: [], stravaSyncs: [], violations: [], exchanges: new Map(),
   };
   for (const track of tracks) {
     for (let index = 0; index < 20; index++) {
@@ -96,6 +109,12 @@ export function createRace(id: string, now: number): Race {
       });
       for (let runner = 0; runner < 3; runner++) {
         race.members.push({ id: `${teamId}-${runner + 1}`, teamId, name: memberNames[(index * 3 + runner + (track === 'Indie' ? 3 : 0)) % memberNames.length] });
+      }
+      if (index < 3) {
+        recordStravaSync(race, {
+          activityId: `demo-seed-${teamId}`, teamId, memberId: `${teamId}-1`, distanceMetres: 1180 + index * 405,
+          movingTimeSec: 540 + index * 180, syncedAt: now - (index + 1) * 90_000, source: 'simulated',
+        });
       }
       if (index && index % 6 !== 0) {
         race.legs.push({ id: `seed-${teamId}`, teamId, memberId: `${teamId}-1`, start: now - 7 * 60_000 });
@@ -115,6 +134,46 @@ export function activeLeg(race: Race, teamId: string, at: number) {
 
 export function requireMember(race: Race, teamId: string, memberId: string) {
   if (!race.members.some(member => member.id === memberId && member.teamId === teamId)) throw new RaceError('Member is not on this team.');
+}
+
+export function completedLeg(race: Race, teamId: string, memberId: string, legId?: string) {
+  return race.legs.findLast(leg => leg.teamId === teamId && leg.memberId === memberId &&
+    leg.end !== undefined && (legId === undefined || leg.id === legId));
+}
+
+function legMetres(race: Race, legId: string) {
+  return race.samples.reduce((total, sample) => total + (sample.legId === legId ? sample.metres : 0), 0);
+}
+
+export function recordStravaSync(race: Race, sync: Omit<StravaSync, 'id'>): StravaSync {
+  requireMember(race, sync.teamId, sync.memberId);
+  if (sync.legId !== undefined && !completedLeg(race, sync.teamId, sync.memberId, sync.legId)) {
+    throw new RaceError('Choose a completed leg for this runner.');
+  }
+  if (!Number.isFinite(sync.distanceMetres) || sync.distanceMetres < 0 ||
+      !Number.isFinite(sync.movingTimeSec) || sync.movingTimeSec < 0) {
+    throw new RaceError('Invalid Strava distance or moving time.');
+  }
+  const existing = race.stravaSyncs.find(item => item.activityId === sync.activityId);
+  if (existing) return existing;
+  const entry = { ...sync, id: `strava-${sync.activityId}` };
+  race.stravaSyncs.push(entry);
+  return entry;
+}
+
+export function simulateStravaLeg(
+  race: Race, teamId: string, memberId: string, now: number,
+  options: { legId?: string; distanceMetres?: number; movingTimeSec?: number } = {},
+) {
+  const leg = completedLeg(race, teamId, memberId, options.legId);
+  if (options.legId !== undefined && !leg) throw new RaceError('Choose a completed leg for this runner.');
+  const key = leg ? leg.id : `unmatched-${memberId}`;
+  return recordStravaSync(race, {
+    activityId: `demo-activity-${key}`, uploadId: `demo-upload-${key}`, teamId, memberId, legId: leg?.id,
+    distanceMetres: options.distanceMetres ?? (leg ? Math.round(legMetres(race, leg.id) * 0.98) : 1180),
+    movingTimeSec: options.movingTimeSec ?? (leg?.end === undefined ? 540 : Math.round((leg.end - leg.start) / 1000)),
+    syncedAt: now, source: 'simulated',
+  });
 }
 
 export function requireWindow(race: Race, now: number) {
@@ -275,9 +334,21 @@ export function snapshot(race: Race, now: number) {
     team.events++; team.input += input; team.output += output;
     total.events++; total.input += input; total.output += output;
   }
+  const stravaSyncs = race.stravaSyncs.filter(sync => sync.source === 'simulated').map(sync => ({
+    ...sync, relayMetres: sync.legId === undefined ? null : legMetres(race, sync.legId),
+  })).sort((a, b) => b.syncedAt - a.syncedAt);
   return {
     startsAt: race.startsAt, endsAt: race.endsAt, now, minSpeed: race.minSpeed, penaltyMode: race.penaltyMode,
-    teams: leaderboard(race, now), members: race.members, violations: race.violations, exchanges: Object.fromEntries(race.exchanges),
+    teams: leaderboard(race, now).map(team => {
+      const syncs = stravaSyncs.filter(sync => sync.teamId === team.id);
+      const matched = syncs.filter(sync => sync.relayMetres !== null);
+      return {
+        ...team, completedLegs: race.legs.filter(leg => leg.teamId === team.id && leg.end !== undefined).length,
+        stravaLegs: syncs.length, stravaMetres: syncs.reduce((total, sync) => total + sync.distanceMetres, 0),
+        stravaDelta: matched.length ? matched.reduce((total, sync) => total + sync.distanceMetres - (sync.relayMetres ?? 0), 0) : null,
+      };
+    }),
+    stravaSyncs, members: race.members, violations: race.violations, exchanges: Object.fromEntries(race.exchanges),
     usage: { ...total, byTeam },
   };
 }

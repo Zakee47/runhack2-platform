@@ -13,8 +13,19 @@ const nav: { id: View; href: string; title: string }[] = [
   { id: 'leaderboard', href: '/', title: 'Leaderboard' }, { id: 'runner', href: '/runner', title: 'Runner' },
   { id: 'organizer', href: '/organizer', title: 'Organizer' },
 ];
+const divisionClubs: Record<Track, string | undefined> = {
+  Startup: process.env.NEXT_PUBLIC_STRAVA_STARTUP_CLUB_URL,
+  Indie: process.env.NEXT_PUBLIC_STRAVA_INDIE_CLUB_URL,
+};
 
 function km(metres: number) { return (metres / 1000).toFixed(2); }
+function distanceDelta(metres: number) {
+  return metres === 0 ? '0.00 km' : `${metres < 0 ? '−' : '+'}${km(Math.abs(metres))} km`;
+}
+function clubLink(track: Track) {
+  const url = divisionClubs[track];
+  return url && /^https:\/\/(?:www\.)?strava\.com\/clubs\/[\w-]+\/?$/.test(url) ? url : undefined;
+}
 function pace(speed: number | null) {
   if (!speed || speed < 0.25) return '—';
   const seconds = Math.round(1000 / speed);
@@ -122,23 +133,62 @@ function Board({ race }: { race: Snapshot }) {
       <Stat label="Active relay legs" value={String(race.teams.filter(team => team.runner).length)} hint="At most one per team" />
       <Stat label="Combined distance" value={`${Math.round(race.teams.reduce((sum, team) => sum + team.metres, 0) / 1000)} km`} hint="Simulated and preview GPS" />
     </section>
+    <section className="panel" aria-labelledby="strava-clubs">
+      <h2 id="strava-clubs">Division Strava Clubs</h2>
+      <div className="actions">{tracks.map(item => {
+        const url = clubLink(item);
+        return url ? <a key={item} className="text-link" href={url} target="_blank" rel="noreferrer">{item} Division Club ↗</a>
+          : <small key={item}>{item} Division Club · link pending</small>;
+      })}</div>
+      <p className="fine">Native Strava community hubs, not live feeds. Club activity, member and admin endpoints were removed in September 2026.</p>
+    </section>
     <section className="board" aria-labelledby="standings-title">
       <div className="section-head"><div><p className="eyebrow">01 / STANDINGS</p><h2 id="standings-title">Live leaderboard</h2></div>
         <div className="segment" aria-label="Track">{tracks.map(item => <button key={item} aria-pressed={item === track} onClick={() => setTrack(item)}>{item}</button>)}</div>
       </div>
       <div className="results" role="table" aria-label={`${track} team scores`}>
-        <div className="result result-head" role="row"><span role="columnheader">Rank</span><span role="columnheader">Team / Build</span><span role="columnheader">Distance</span><span role="columnheader">Judged / 100</span><span role="columnheader">Score</span></div>
+        <div className="result result-head" role="row"><span role="columnheader">Rank</span><span role="columnheader">Team / Build</span><span role="columnheader">Official distance</span><span role="columnheader">Judged / 100</span><span role="columnheader">Score</span></div>
         {entries.map((team, index) => <div className="result" role="row" key={team.id}>
           <span className="rank" role="cell">{String(index + 1).padStart(2, '0')}</span>
           <span className="result-team" role="cell"><strong>{team.name}</strong><small>{team.build}</small>{team.confirmed > 0 && <small className="sanction">{team.confirmed} confirmed · {team.deduction ? `−${Math.round(team.deduction * 100)}% ` : ''}{team.scoredMetres < team.metres ? `${km(team.scoredMetres)} km scored` : ''}</small>}</span>
-          <span role="cell"><strong>{km(team.metres)}</strong><small> km</small></span>
+          <span role="cell"><strong>{km(team.metres)}</strong><small> km</small>
+            <small className="strava-cross-check">{team.stravaLegs ? `Strava demo ${km(team.stravaMetres)} km` : 'Strava demo —'}
+              {team.stravaDelta !== null && <><br />Matched legs: {distanceDelta(team.stravaDelta)}</>}
+            </small>
+          </span>
           <span className="judged" role="cell">{team.projectScore}</span>
           <strong className="score" role="cell">{Math.round(team.score)}</strong>
         </div>)}
       </div>
       <p className="fine">Score = credited distance (km) × judged project score, less confirmed points deductions. Each track is ranked separately.</p>
+      <p className="fine">Chip/relay distance is official (simulated in this preview). Strava cross-checks use synthetic, partial leg totals and never affect scoring or penalties. Showing real Strava data venue-wide would require written Strava approval under <a href="https://www.strava.com/legal/api_policy" className="text-link">API Policy §2.3</a>.</p>
     </section>
+    <StravaRecap race={race} />
   </>;
+}
+
+function StravaRecap({ race }: { race: Snapshot }) {
+  const [teamId, setTeamId] = useState('startup-1');
+  const [copyStatus, setCopyStatus] = useState('');
+  const team = race.teams.find(item => item.id === teamId)!;
+  const club = clubLink(team.track);
+  const recap = `Run Hack 02 relay · ${team.name} (${team.track})\nOfficial relay distance (demo): ${km(team.metres)} km\nLegs in this preview: ${team.completedLegs} completed, ${team.runner ? 1 : 0} active\nBuilt: ${team.build}\n${team.track} Division Club: ${club ?? 'link pending'}`;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(recap);
+      setCopyStatus(`Copied the recap for ${team.name}.`);
+    } catch {
+      setCopyStatus('Clipboard unavailable. Select and copy the recap text manually.');
+    }
+  }
+  return <section className="panel strava-recap" aria-labelledby="strava-recap">
+    <h2 id="strava-recap">Post-event Strava Recap</h2>
+    <p className="fine">Copy this text for a Strava activity description. It uses only Run Hack relay and build data.</p>
+    <TeamSelect race={race} teamId={teamId} setTeamId={id => { setTeamId(id); setCopyStatus(''); }} />
+    <label>Recap text<textarea readOnly rows={5} value={recap} /></label>
+    <div className="actions"><button className="button secondary" onClick={() => void copy()}>Copy recap</button>
+      {copyStatus && <span className="fine" role="status">{copyStatus}</span>}</div>
+  </section>;
 }
 
 function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
@@ -164,6 +214,7 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
   const [link, setLink] = useState('');
   const [linkSaved, setLinkSaved] = useState(false);
   const team = race.teams.find(item => item.id === teamId)!;
+  const stravaLegs = race.stravaSyncs.filter(sync => sync.teamId === teamId && sync.memberId === memberId);
   const canTrack = team.runner?.id === memberId;
   const acceleration = useRef<number | null>(null);
   const sampling = useRef(false);
@@ -249,7 +300,14 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
         </div>
         <Link className="text-link" href="/organizer">Open the review queue ↗</Link>
       </div>
-      <div className="panel"><h2>Strava recap</h2><p>Optional activity link only. Strava does not affect the relay score.</p>
+      <div className="panel"><h2>Strava leg sync</h2><p>After tap-out, stop and save separately in Strava. This preview simulates a saved activity; nothing is sent to Strava or used for scoring or penalties.</p>
+        <div className="actions"><button className="button" disabled={busy} onClick={() => void submit({ action: 'simulateStravaLeg', teamId, memberId })}>Simulate Strava leg sync (webhook)</button></div>
+        <h3>My Strava Legs (private cross-check)</h3>
+        <p className="fine">This runner view filters synthetic data only. Real syncs would require athlete authentication.</p>
+        {stravaLegs.length ? <ul className="strava-legs">{stravaLegs.map(sync => <li key={sync.id}>
+          <strong>{km(sync.distanceMetres)} km</strong> <small>{sync.relayMetres === null ? 'No matching official leg' : `${distanceDelta(sync.distanceMetres - sync.relayMetres)} vs relay`}</small>
+          <small>Activity ID: {sync.activityId}</small>
+        </li>)}</ul> : <p className="fine">No simulated Strava legs for this runner yet.</p>}
         {strava && <p className="fine" role="status">{strava === 'scaffold' ? 'Authorization returned. Activity import is not implemented.' : strava === 'unconfigured' ? 'Strava OAuth is not configured for this preview.' : 'Authorization was cancelled or expired.'}</p>}
         <form onSubmit={async event => { event.preventDefault(); if (await submit({ action: 'strava-link', teamId, url: link })) { setLinkSaved(true); setLink(''); } }}>
           <label>Activity link<input type="url" value={link} onChange={event => setLink(event.target.value)} placeholder="https://www.strava.com/activities/…" required /></label>

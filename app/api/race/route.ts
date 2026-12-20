@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { browserOrigin } from '../../../lib/origin';
-import { endLeg, ingest, openExchange, RaceError, recordSample, review, snapshot, startLeg } from '../../../lib/race';
+import { endLeg, ingest, openExchange, RaceError, recordSample, review, simulateStravaLeg, snapshot, startLeg } from '../../../lib/race';
 import { body, browserRace, failure, number, raceResponse, string } from '../../../lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -71,6 +71,13 @@ export async function POST(request: NextRequest) {
         team.strava = link;
         break;
       }
+      case 'simulateStravaLeg':
+        simulateStravaLeg(race, string(input.teamId, 'team'), string(input.memberId, 'member'), now, {
+          legId: input.legId === undefined ? undefined : string(input.legId, 'leg'),
+          distanceMetres: input.distanceMetres === undefined ? undefined : number(input.distanceMetres, 'distance', 0, 200_000),
+          movingTimeSec: input.movingTimeSec === undefined ? undefined : number(input.movingTimeSec, 'moving time', 0, 86_400),
+        });
+        break;
       default:
         throw new RaceError('Unknown action.');
     }
