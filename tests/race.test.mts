@@ -180,3 +180,20 @@ test('matches an untapped final leg at the cutoff and uses the cutoff for its mo
   assert.equal(after.completedLegs, 1);
   assert.equal(after.runner, undefined);
 });
+
+test('ignores phone fixes after the race cutoff in matched Strava distances', () => {
+  const race = start();
+  const cutoff = race.endsAt;
+  const fix = { lat: 37.77, lng: -122.45, speed: 4, accuracy: 5 };
+  recordSample(race, team, first, { ...fix, at: cutoff - 10_000 }, cutoff - 10_000);
+  recordSample(race, team, first, { ...fix, at: cutoff }, cutoff - 1_000);
+  recordSample(race, team, first, { ...fix, at: cutoff + 1_000 }, cutoff - 1_000);
+  assert.deepEqual(race.samples.map(sample => sample.metres), [0, 40, 4]);
+
+  const sync = simulateStravaLeg(race, team, first, cutoff + 2_000);
+  const view = snapshot(race, cutoff + 2_000);
+  assert.equal(sync.distanceMetres, 39);
+  assert.equal(view.stravaSyncs.find(item => item.id === sync.id)?.relayMetres, 40);
+  assert.equal(view.teams.find(item => item.id === team)?.metres, 5840);
+  assert.equal(view.teams.find(item => item.id === team)?.stravaDelta, -1);
+});

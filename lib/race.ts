@@ -146,8 +146,9 @@ function completedLeg(race: Race, teamId: string, memberId: string, at: number, 
     completedLegEnd(race, leg, at) !== undefined && (legId === undefined || leg.id === legId) && !syncedLegIds?.has(leg.id));
 }
 
-function legMetres(race: Race, legId: string) {
-  return race.samples.reduce((total, sample) => total + (sample.legId === legId ? sample.metres : 0), 0);
+function legMetres(race: Race, leg: Leg) {
+  const end = leg.end ?? race.endsAt;
+  return race.samples.reduce((total, sample) => total + (sample.legId === leg.id && sample.at <= end ? sample.metres : 0), 0);
 }
 
 export function recordStravaSync(race: Race, sync: Omit<StravaSync, 'id'>): StravaSync {
@@ -178,7 +179,7 @@ export function simulateStravaLeg(
   const key = leg ? leg.id : `unmatched-${memberId}`;
   return recordStravaSync(race, {
     activityId: `demo-activity-${key}`, uploadId: `demo-upload-${key}`, teamId, memberId, legId: leg?.id,
-    distanceMetres: options.distanceMetres ?? (leg ? Math.round(legMetres(race, leg.id) * 0.98) : 1180),
+    distanceMetres: options.distanceMetres ?? (leg ? Math.round(legMetres(race, leg) * 0.98) : 1180),
     movingTimeSec: options.movingTimeSec ?? (leg ? Math.round(((leg.end ?? race.endsAt) - leg.start) / 1000) : 540),
     syncedAt: now, source: 'simulated',
   });
@@ -342,9 +343,11 @@ export function snapshot(race: Race, now: number) {
     team.events++; team.input += input; team.output += output;
     total.events++; total.input += input; total.output += output;
   }
-  const stravaSyncs = race.stravaSyncs.filter(sync => sync.source === 'simulated').map(sync => ({
-    ...sync, relayMetres: sync.legId === undefined ? null : legMetres(race, sync.legId),
-  })).sort((a, b) => b.syncedAt - a.syncedAt);
+  const legsById = new Map(race.legs.map(leg => [leg.id, leg]));
+  const stravaSyncs = race.stravaSyncs.filter(sync => sync.source === 'simulated').map(sync => {
+    const leg = sync.legId === undefined ? undefined : legsById.get(sync.legId);
+    return { ...sync, relayMetres: leg ? legMetres(race, leg) : null };
+  }).sort((a, b) => b.syncedAt - a.syncedAt);
   return {
     startsAt: race.startsAt, endsAt: race.endsAt, now, minSpeed: race.minSpeed, penaltyMode: race.penaltyMode,
     teams: leaderboard(race, now).map(team => {
