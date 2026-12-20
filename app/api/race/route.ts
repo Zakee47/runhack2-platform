@@ -1,15 +1,16 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { browserOrigin } from '../../../lib/origin';
+import { setTrackingMode, simulateChipLap, trackingModes } from '../../../lib/laps';
 import { endLeg, ingest, openExchange, RaceError, recordSample, review, simulateStravaLeg, snapshot, startLeg } from '../../../lib/race';
-import { body, browserRace, failure, number, raceResponse, string } from '../../../lib/store';
+import { body, browserRace, chipSimulationEnabled, failure, number, raceResponse, string } from '../../../lib/store';
 
 export const dynamic = 'force-dynamic';
 
 export function GET(request: NextRequest) {
   try {
     const { race, newId } = browserRace(request);
-    return raceResponse(snapshot(race, Date.now()), request, newId);
+    return raceResponse(snapshot(race, Date.now(), chipSimulationEnabled()), request, newId);
   } catch (error) { return failure(error); }
 }
 
@@ -53,6 +54,16 @@ export async function POST(request: NextRequest) {
         if (input.mode !== 'points' && input.mode !== 'time') throw new RaceError('Invalid penalty mode.');
         race.penaltyMode = input.mode;
         break;
+      case 'tracking-mode': {
+        const mode = trackingModes.find(mode => mode === input.mode);
+        if (!mode) throw new RaceError('Invalid tracking mode.');
+        setTrackingMode(race.timing, mode, now);
+        break;
+      }
+      case 'simulate-chip':
+        if (!chipSimulationEnabled()) throw new RaceError('The chip simulator is disabled when an RFID reader is configured.');
+        simulateChipLap(race, string(input.teamId, 'team'), now);
+        break;
       case 'review':
         if ((input.mode !== 'points' && input.mode !== 'time') || (input.decision !== 'confirmed' && input.decision !== 'dismissed')) throw new RaceError('Invalid review.');
         review(race, string(input.id, 'incident', 500), input.decision, input.mode, now);
@@ -81,6 +92,6 @@ export async function POST(request: NextRequest) {
       default:
         throw new RaceError('Unknown action.');
     }
-    return raceResponse(snapshot(race, now), request, newId);
+    return raceResponse(snapshot(race, now, chipSimulationEnabled()), request, newId);
   } catch (error) { return failure(error); }
 }

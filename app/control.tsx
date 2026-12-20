@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { trackingModes } from '../lib/laps';
 import { eventKey, tracks } from '../lib/race';
 import type { PenaltyMode, Snapshot, Track, Violation } from '../lib/race';
 
@@ -9,6 +10,15 @@ type View = 'leaderboard' | 'runner' | 'organizer';
 type Action = Record<string, string | number | null>;
 type Submit = (action: Action, quiet?: boolean) => Promise<boolean>;
 type Standing = Snapshot['teams'][number];
+const trackingLabels = { 'phone-only': 'Phone-only', rfid: 'RFID', hybrid: 'Hybrid' };
+
+function LapList({ laps }: { laps: Standing['laps'] }) {
+  if (!laps.length) return <small className="strava-cross-check">No timed laps</small>;
+  return <details className="lap-sources">
+    <summary>{laps.length} timed {laps.length === 1 ? 'lap' : 'laps'}</summary>
+    <ol>{laps.map(lap => <li key={lap.id}>{lap.source === 'phone' ? 'Phone GPS' : lap.simulated ? 'RFID (simulated)' : 'RFID'}</li>)}</ol>
+  </details>;
+}
 const nav: { id: View; href: string; title: string }[] = [
   { id: 'leaderboard', href: '/', title: 'Leaderboard' }, { id: 'runner', href: '/runner', title: 'Runner' },
   { id: 'organizer', href: '/organizer', title: 'Organizer' },
@@ -131,7 +141,7 @@ function Board({ race }: { race: Snapshot }) {
     <section className="stats" aria-label="Race totals">
       <Stat label="Teams on the board" value={String(race.teams.length)} hint="20 startup · 20 indie" />
       <Stat label="Active relay legs" value={String(race.teams.filter(team => team.runner).length)} hint="At most one per team" />
-      <Stat label="Combined distance" value={`${Math.round(race.teams.reduce((sum, team) => sum + team.metres, 0) / 1000)} km`} hint="Simulated and preview GPS" />
+      <Stat label="Combined distance" value={`${Math.round(race.teams.reduce((sum, team) => sum + team.metres, 0) / 1000)} km`} hint={`${trackingLabels[race.trackingMode]} · seeded demo + timed laps`} />
     </section>
     <section className="panel" aria-labelledby="strava-clubs">
       <h2 id="strava-clubs">Division Strava Clubs</h2>
@@ -152,6 +162,7 @@ function Board({ race }: { race: Snapshot }) {
           <span className="rank" role="cell">{String(index + 1).padStart(2, '0')}</span>
           <span className="result-team" role="cell"><strong>{team.name}</strong><small>{team.build}</small>{team.confirmed > 0 && <small className="sanction">{team.confirmed} confirmed · {team.deduction ? `−${Math.round(team.deduction * 100)}% ` : ''}{team.scoredMetres < team.metres ? `${km(team.scoredMetres)} km scored` : ''}</small>}</span>
           <span role="cell"><strong>{km(team.metres)}</strong><small> km</small>
+            <LapList laps={team.laps} />
             <small className="strava-cross-check">{team.stravaLegs ? `Strava demo ${km(team.stravaMetres)} km` : 'Strava demo —'}
               {team.stravaDelta !== null && <><br />Matched legs: {distanceDelta(team.stravaDelta)}</>}
             </small>
@@ -161,7 +172,7 @@ function Board({ race }: { race: Snapshot }) {
         </div>)}
       </div>
       <p className="fine">Score = credited distance (km) × judged project score, less confirmed points deductions. Each track is ranked separately.</p>
-      <p className="fine">Chip/relay distance is official (simulated in this preview). Strava cross-checks use synthetic, partial leg totals and never affect scoring or penalties. Showing real Strava data venue-wide would require written Strava approval under <a href="https://www.strava.com/legal/api_policy" className="text-link">API Policy §2.3</a>.</p>
+      <p className="fine">Official timing: {race.trackingMode === 'phone-only' ? 'phone GPS checkpoints' : 'RFID crossings'}. Incomplete laps at tap-out never count. Strava cross-checks are synthetic and never affect scoring or penalties. Showing real Strava data venue-wide would require written Strava approval under <a href="https://www.strava.com/legal/api_policy" className="text-link">API Policy §2.3</a>.</p>
     </section>
     <StravaRecap race={race} />
   </>;
@@ -280,9 +291,10 @@ function Runner({ race, submit, busy, strava }: { race: Snapshot; submit: Submit
       </div>
       <div className="panel"><h2>Motion & pace</h2>
         <div className="metrics"><div><span>Current pace</span><strong>{canTrack ? pace(team.speed) : '—'}</strong><small>min/km</small></div>
-          <div><span>Team distance</span><strong>{km(team.metres)}</strong><small>km · preview</small></div></div>
+          <div><span>Team distance</span><strong>{km(team.metres)}</strong><small>km · {team.laps.length} timed {team.laps.length === 1 ? 'lap' : 'laps'}</small></div></div>
         <p className={canTrack && team.status !== 'Moving' ? 'state warning' : 'state'}><span className="dot" />{canTrack ? team.stopExceeded ? 'Stationary for 30 seconds or more' : team.status : 'Start a leg to track'}</p>
         <p className="fine">Demo brisk-walk minimum: {pace(race.minSpeed)} min/km. Stay aware of your surroundings; use voice where possible.</p>
+        <p className="fine">{race.trackingMode === 'phone-only' ? 'GPS must pass the course checkpoints in order to score a lap.' : 'Chips count official laps. Use phone sensors to verify motion.'} Incomplete laps don’t count at tap-out.</p>
         <button className="button secondary" disabled={!canTrack || sensorMode === 'phone'} onClick={() => void phone()}>Use phone sensors</button>
         {sensorMode === 'phone' && <p className="fine">Keep this page in the foreground. Device motion: {team.acceleration === null ? 'not reported' : `${team.acceleration.toFixed(1)} m/s²`}.</p>}
         {canTrack && sensorMode === 'phone' && locationNotice && <p className="fine" role="status">{locationNotice}</p>}
@@ -344,12 +356,29 @@ function Organizer({ race, submit, busy }: { race: Snapshot; submit: Submit; bus
           <button className="button secondary" disabled={busy}>Save score</button>
         </form>
       </div>
+      <div className="panel"><h2>Lap timing</h2>
+        <label>Tracking mode<select disabled={busy} value={race.trackingMode} onChange={event => void submit({ action: 'tracking-mode', mode: event.target.value })}>
+          {trackingModes.map(mode => <option key={mode} value={mode}>{trackingLabels[mode]}</option>)}
+        </select></label>
+        <p className="fine">{race.lapMetres} m per complete lap. {race.trackingMode === 'hybrid' ? 'RFID scores; phone GPS corroborates.' : race.trackingMode === 'rfid' ? 'RFID crossings score; phones still measure motion.' : 'Ordered phone GPS checkpoints score.'} Changing mode discards in-progress laps, not completed ones.</p>
+        {race.chipSimulation && race.trackingMode !== 'phone-only' && <>
+          <button className="button secondary" disabled={busy || !team.runner} onClick={() => void submit({ action: 'simulate-chip', teamId })}>Simulate chip read</button>
+          <p className="fine">Selected team: {team.name}. The first crossing starts a lap; allow at least {race.minLapSeconds} seconds between crossings.</p>
+        </>}
+        <LapList laps={team.laps} />
+      </div>
       <div className="panel"><h2>Proposed penalties</h2>
         <label>Default for new findings<select disabled={busy} value={race.penaltyMode} onChange={event => void submit({ action: 'penalty-mode', mode: event.target.value })}>
           <option value="points">Dock 5% of base points</option><option value="time">2-minute non-credit interval</option>
         </select></label>
         <p className="fine">An automatic proposal is not a finding of guilt. Confirm only with corroboration; dismiss ambiguous motion or change the sanction before applying it. The time interval starts when you confirm it; never ask a runner to run extra.</p>
       </div>
+    </section>
+    <section className="board" aria-labelledby="timing-review">
+      <div className="section-head"><h2 id="timing-review">Timing review</h2></div>
+      {race.lapDisagreements.length ? <ul>{race.lapDisagreements.map(lap => <li key={lap.id}>
+        {race.teams.find(team => team.id === lap.teamId)?.name}: {lap.source === 'rfid' ? `${lap.simulated ? 'Simulated RFID' : 'RFID'} lap, no matching phone lap` : 'Phone lap, no matching RFID lap'}. No score adjustment.
+      </li>)}</ul> : <p className="fine">No unresolved differences between RFID and phone laps.</p>}
     </section>
     <section className="board" aria-labelledby="review-heading">
       <div className="section-head"><div><p className="eyebrow">FAIR-PLAY QUEUE</p><h2 id="review-heading">Incidents</h2></div>

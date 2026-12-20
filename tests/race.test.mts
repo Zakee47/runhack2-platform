@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { browserOrigin } from '../lib/origin.ts';
+import { recordChipRead, setTrackingMode, simulateChipLap } from '../lib/laps.ts';
 import { activeLeg, createRace, endLeg, eventKey, ingest, leaderboard, motionAt, openExchange, recordSample, review, startLeg } from '../lib/race.ts';
 import type { Activity } from '../lib/race.ts';
 import { recordStravaSync, simulateStravaLeg, snapshot } from '../lib/race.ts';
@@ -23,6 +24,118 @@ function start() {
   startLeg(race, team, first, '123456', 'leg-1', now);
   return race;
 }
+
+const lapMs = 60_000;
+function phoneLap(race: ReturnType<typeof start>, at: number) {
+  const [finish, ...middle] = race.timing.gates;
+  [finish, ...middle, finish].forEach((gate, index) => {
+    const timestamp = at + index * lapMs / race.timing.gates.length;
+    recordSample(race, team, first, { ...gate, at: timestamp, accuracy: 5 }, timestamp);
+  });
+}
+
+const enrollment = { readerId: 'finish', tags: new Map([['chip-a', first], ['chip-b', second]]) };
+function crossing(race: ReturnType<typeof start>, at: number, tagId = 'chip-a', readerId = 'finish') {
+  return recordChipRead(race, { readerId, tagId, at }, enrollment, at);
+}
+
+test('credits an ordered phone lap only and does not carry a partial lap through handoff', () => {
+  const race = start();
+  phoneLap(race, now);
+  const finish = race.timing.gates[0];
+  const next = race.timing.gates[1];
+  recordSample(race, team, first, { ...next, at: now + 75_000, accuracy: 5 }, now + 75_000);
+  endLeg(race, team, first, now + 80_000);
+  openExchange(race, team, '654321', now + 81_000);
+  startLeg(race, team, second, '654321', 'leg-2', now + 81_000);
+  recordSample(race, team, second, { ...finish, at: now + 130_000, accuracy: 5 }, now + 130_000);
+  const row = leaderboard(race, now + 130_000).find(entry => entry.id === team)!;
+  assert.equal(row.metres, 6200);
+  assert.deepEqual(row.laps.map(lap => [lap.source, lap.legId]), [['phone', 'leg-1']]);
+});
+
+test('starts the phone lap clock on finish-zone entry, not on later fixes inside it', () => {
+  const race = start();
+  for (const [gate, offset, accuracy = 5] of [
+    [0, 0], [1, 4000, 30], [0, 8000], [1, 20_000], [2, 32_000], [3, 44_000], [0, 52_000], [0, 60_000],
+    [1, 72_000], [2, 84_000], [3, 96_000], [0, 104_000],
+  ]) {
+    const at = now + offset;
+    recordSample(race, team, first, { ...race.timing.gates[gate], at, accuracy }, at);
+  }
+  assert.deepEqual(race.timing.laps.map(lap => [lap.startedAt - now, lap.at - now]), [[0, 52_000], [52_000, 104_000]]);
+});
+
+test('rejects missing, inaccurate and out-of-order phone gates', () => {
+  const race = start();
+  const { gates } = race.timing;
+  [0, 2, 1, 3, 0, 1, 2, 3, 0].forEach((gate, i) => {
+    const at = now + i * 15_000;
+    recordSample(race, team, first, { ...gates[gate], at, accuracy: i === 6 ? 30 : 5 }, at);
+  });
+  assert.equal(race.timing.laps.length, 0);
+});
+
+test('RFID only counts debounced reads for the active tag inside the leg and timing period', () => {
+  const race = start();
+  setTrackingMode(race.timing, 'rfid', now);
+  assert.throws(() => crossing(race, now, 'unknown'), /Unknown chip tag/);
+  assert.throws(() => crossing(race, now, 'chip-a', 'wrong'), /Unknown finish reader/);
+  assert.equal(crossing(race, now, 'chip-b'), 'ignored');
+  assert.equal(crossing(race, now), 'armed');
+  assert.equal(crossing(race, now + 3_000), 'ignored');
+  assert.equal(crossing(race, now + lapMs), 'lap');
+  assert.equal(crossing(race, now + lapMs), 'ignored');
+  assert.equal(crossing(race, now + lapMs - 1), 'ignored');
+  endLeg(race, team, first, now + 90_000);
+  assert.equal(crossing(race, now + 2 * lapMs), 'ignored');
+  const row = leaderboard(race, now + 2 * lapMs).find(entry => entry.id === team)!;
+  assert.deepEqual(row.laps.map(lap => lap.source), ['rfid']);
+});
+
+test('hybrid counts RFID only, matches close phone laps, and flags either unmatched source', () => {
+  const race = start();
+  setTrackingMode(race.timing, 'hybrid', now);
+  phoneLap(race, now);
+  crossing(race, now);
+  crossing(race, now + lapMs + 1000);
+  crossing(race, now + 2 * lapMs);
+  phoneLap(race, now + 2 * lapMs);
+  const view = snapshot(race, now + 4 * lapMs);
+  assert.deepEqual(view.lapDisagreements.map(lap => lap.source), ['rfid', 'phone']);
+  assert.equal(view.teams.find(entry => entry.id === team)!.metres, 6600);
+  setTrackingMode(race.timing, 'phone-only', now + 4 * lapMs);
+  assert.equal(crossing(race, now + 5 * lapMs), 'ignored');
+  assert.equal(snapshot(race, now + 5 * lapMs).teams.find(entry => entry.id === team)!.metres, 6600);
+});
+
+test('a configured 200 m course counts 40-second laps from both sources', () => {
+  const race = start();
+  race.timing.metres = 200;
+  setTrackingMode(race.timing, 'hybrid', now);
+  assert.equal(crossing(race, now), 'armed');
+  for (let i = 0; i <= 8; i++) {
+    const at = now + i * 10_000;
+    const gate = race.timing.gates[i % 4];
+    recordSample(race, team, first, { ...gate, at, accuracy: 5 }, at);
+    if (i && i % 4 === 0) crossing(race, at);
+  }
+  assert.equal(race.timing.laps.filter(lap => lap.source === 'phone').length, 2);
+  assert.equal(race.timing.laps.filter(lap => lap.source === 'rfid').length, 2);
+  assert.equal(leaderboard(race, now + 80_000).find(entry => entry.id === team)!.metres, 6200);
+});
+
+test('demo chip reads obey the minimum lap time and reset progress at mode changes', () => {
+  const race = start();
+  setTrackingMode(race.timing, 'hybrid', now);
+  assert.equal(simulateChipLap(race, team, now), 'armed');
+  assert.throws(() => simulateChipLap(race, team, now + 10_000), /minimum lap time/);
+  assert.equal(simulateChipLap(race, team, now + lapMs), 'lap');
+  assert.equal(race.timing.laps[0].simulated, true);
+  setTrackingMode(race.timing, 'rfid', now + 2 * lapMs);
+  assert.equal(crossing(race, now + 2 * lapMs - 1), 'ignored');
+  assert.equal(crossing(race, now + 2 * lapMs), 'armed');
+});
 
 function human(id: string, at: number, memberId = first): Activity {
   return { id, at, teamId: team, memberId, kind: 'human', harness: 'devin' };
@@ -98,30 +211,64 @@ test('keeps proposals out of scores until review, and can reverse or change sanc
   review(race, eventKey(event), 'confirmed', 'points', now);
   assert.equal(row(now).score, before * 0.95);
   review(race, eventKey(event), 'confirmed', 'time', now + 1);
-  recordSample(race, team, first, 2, now + 1000);
-  recordSample(race, team, first, 2, now + 6000);
-  assert.equal(row(now + 6000).metres - row(now + 6000).scoredMetres, 10);
-  review(race, eventKey(event), 'dismissed', 'time', now + 6000);
-  assert.equal(row(now + 6000).metres, row(now + 6000).scoredMetres);
+  phoneLap(race, now);
+  assert.equal(row(now + lapMs).metres - row(now + lapMs).scoredMetres, 400);
+  review(race, eventKey(event), 'dismissed', 'time', now + lapMs);
+  assert.equal(row(now + lapMs).metres, row(now + lapMs).scoredMetres);
+});
+
+test('withholds a lap spanning a whole time penalty, but scores laps that only touch its boundaries', () => {
+  const race = start();
+  setTrackingMode(race.timing, 'rfid', now);
+  const appliedAt = now + 120_000;
+  const event = human('time-overlap', now, second);
+  ingest(race, event, now);
+  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  for (const at of [now, now + 60_000, now + 300_000, now + 360_000]) crossing(race, at);
+  const row = leaderboard(race, now + 360_000).find(entry => entry.id === team)!;
+  assert.equal(row.laps.length, 3);
+  assert.equal(row.metres - row.scoredMetres, 400);
+
+  const boundary = start();
+  setTrackingMode(boundary.timing, 'rfid', now);
+  ingest(boundary, event, now);
+  review(boundary, eventKey(event), 'confirmed', 'time', appliedAt);
+  for (const at of [now, appliedAt, appliedAt + 120_000, appliedAt + 180_000]) crossing(boundary, at);
+  const boundaryRow = leaderboard(boundary, appliedAt + 180_000).find(entry => entry.id === team)!;
+  assert.equal(boundaryRow.metres - boundaryRow.scoredMetres, 400);
+});
+
+test('credits the next phone lap after the runner waits out a time penalty inside the finish zone', () => {
+  const race = start();
+  const event = human('finish-zone-hold', now, second);
+  const appliedAt = now + 10_000;
+  ingest(race, event, now);
+  review(race, eventKey(event), 'confirmed', 'time', appliedAt);
+  phoneLap(race, now);
+  const holdEnds = appliedAt + 120_000;
+  recordSample(race, team, first, { ...race.timing.gates[0], at: holdEnds - 5000, accuracy: 5 }, holdEnds - 5000);
+  phoneLap(race, holdEnds);
+  const row = leaderboard(race, holdEnds + lapMs).find(entry => entry.id === team)!;
+  assert.equal(row.laps.length, 2);
+  assert.equal(row.metres - row.scoredMetres, 400);
 });
 
 test('matches a simulated Strava activity to a completed leg without affecting score or penalties', () => {
   const race = start();
-  recordSample(race, team, first, 2, now);
-  recordSample(race, team, first, 2, now + 10_000);
-  endLeg(race, team, first, now + 11_000);
-  const at = now + 12_000;
+  phoneLap(race, now);
+  endLeg(race, team, first, now + lapMs + 1000);
+  const at = now + lapMs + 2000;
   const before = snapshot(race, at);
   const row = (value: typeof before) => value.teams.find(item => item.id === team)!;
-  const sync = simulateStravaLeg(race, team, first, at, { distanceMetres: 19 });
+  const sync = simulateStravaLeg(race, team, first, at, { distanceMetres: 399 });
   assert.equal(sync.legId, 'leg-1');
   assert.equal(simulateStravaLeg(race, team, first, at + 1, { distanceMetres: 200 }), sync);
   const after = snapshot(race, at + 1);
   assert.equal(row(after).completedLegs, 1);
-  assert.equal(row(after).stravaMetres, row(before).stravaMetres + 19);
+  assert.equal(row(after).stravaMetres, row(before).stravaMetres + 399);
   assert.equal(row(after).stravaLegs, row(before).stravaLegs + 1);
   assert.equal(row(after).stravaDelta, -1);
-  assert.equal(after.stravaSyncs[0].relayMetres, 20);
+  assert.equal(after.stravaSyncs[0].relayMetres, 400);
   for (const key of ['metres', 'scoredMetres', 'score', 'confirmed'] as const) {
     assert.equal(row(after)[key], row(before)[key]);
   }
@@ -184,16 +331,17 @@ test('matches an untapped final leg at the cutoff and uses the cutoff for its mo
 test('ignores phone fixes after the race cutoff in matched Strava distances', () => {
   const race = start();
   const cutoff = race.endsAt;
+  phoneLap(race, cutoff - lapMs - 30_000);
   const fix = { lat: 37.77, lng: -122.45, speed: 4, accuracy: 5 };
   recordSample(race, team, first, { ...fix, at: cutoff - 10_000 }, cutoff - 10_000);
   recordSample(race, team, first, { ...fix, at: cutoff }, cutoff - 1_000);
   recordSample(race, team, first, { ...fix, at: cutoff + 1_000 }, cutoff - 1_000);
-  assert.deepEqual(race.samples.map(sample => sample.metres), [0, 40, 4]);
+  assert.deepEqual(race.samples.slice(-3).map(sample => sample.metres), [0, 40, 4]);
 
   const sync = simulateStravaLeg(race, team, first, cutoff + 2_000);
   const view = snapshot(race, cutoff + 2_000);
-  assert.equal(sync.distanceMetres, 39);
-  assert.equal(view.stravaSyncs.find(item => item.id === sync.id)?.relayMetres, 40);
-  assert.equal(view.teams.find(item => item.id === team)?.metres, 5840);
-  assert.equal(view.teams.find(item => item.id === team)?.stravaDelta, -1);
+  assert.equal(sync.distanceMetres, 392);
+  assert.equal(view.stravaSyncs.find(item => item.id === sync.id)?.relayMetres, 400);
+  assert.equal(view.teams.find(item => item.id === team)?.metres, 6200);
+  assert.equal(view.teams.find(item => item.id === team)?.stravaDelta, -8);
 });
