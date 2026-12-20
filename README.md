@@ -13,7 +13,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). To try it on a phone, use an authenticated HTTPS preview for sensor permissions (localhost is a browser exception; ordinary LAN HTTP does not qualify). No external setup is required for the simulated flow.
 
-1. Open **Runner**. Pick a team and runner, simulate a marshal check-in and start the leg with the shown code. Only one teammate can hold the baton. Tap out to make the slot available; the next runner needs a new code.
+1. Open **Runner**. Pick a team and runner, simulate a marshal check-in and start the leg with the shown code. Only one teammate can be active. Tap out to end your leg; the next runner needs a new code at the handoff zone.
 2. Simulate moving, slowing or stopping, or opt in to **Use phone sensors** (foreground GPS and optional motion). Try a runner interaction, teammate interaction or autonomous continuation. The demo sends metadata, not prompts, and does not contact an agent.
 3. In **Organizer**, inspect the resulting incidents. Confirm a points or time sanction, dismiss an uncertain finding, or reverse a previous decision. The **Leaderboard** updates the team’s score once a penalty is confirmed. Strava links are recap-only.
 
