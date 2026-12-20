@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { browserOrigin } from '../../../lib/origin';
 import { setTrackingMode, simulateChipLap, trackingModes } from '../../../lib/laps';
-import { endLeg, ingest, openExchange, RaceError, recordSample, review, simulateStravaLeg, snapshot, startLeg } from '../../../lib/race';
+import { endLeg, ingestSimulated, openExchange, RaceError, recordSample, review, simulateStravaLeg, snapshot, startLeg } from '../../../lib/race';
 import { body, browserRace, chipSimulationEnabled, failure, number, raceResponse, string } from '../../../lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -45,14 +45,10 @@ export async function POST(request: NextRequest) {
       }
       case 'simulate-agent':
         if (input.kind !== 'human' && input.kind !== 'autonomous') throw new RaceError('Invalid activity.');
-        ingest(race, {
+        ingestSimulated(race, {
           id: randomUUID(), teamId: string(input.teamId, 'team'), memberId: string(input.memberId, 'member'), at: now,
           harness: 'devin', kind: input.kind, ...(input.kind === 'autonomous' ? { inputTokens: 1250, outputTokens: 415 } : {}),
         }, now);
-        break;
-      case 'penalty-mode':
-        if (input.mode !== 'points' && input.mode !== 'time') throw new RaceError('Invalid penalty mode.');
-        race.penaltyMode = input.mode;
         break;
       case 'tracking-mode': {
         const mode = trackingModes.find(mode => mode === input.mode);
