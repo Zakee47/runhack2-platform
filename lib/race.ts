@@ -1,3 +1,6 @@
+import { createTiming, distance, lapDisagreements, phoneCheckpoint } from './laps.ts';
+import type { Timing } from './laps.ts';
+
 export const tracks = ['Startup', 'Indie'] as const;
 export const harnesses = ['devin', 'claude-code', 'codex', 'cursor', 'generic'] as const;
 export const modelHarnesses = [...harnesses, 'factory', 'pi', 'opencode', 't3'] as const;
@@ -56,7 +59,6 @@ export interface Violation {
   event: Activity;
   reason: 'No active runner' | 'Not the active runner' | 'Stationary' | 'Below pace' | 'Motion unverified';
   decision: Decision;
-  proposed: PenaltyMode | null;
   applied?: PenaltyMode;
   appliedAt?: number;
 }
@@ -67,7 +69,7 @@ export interface Race {
   startsAt: number;
   endsAt: number;
   minSpeed: number;
-  penaltyMode: PenaltyMode;
+  timing: Timing;
   teams: Team[];
   members: Member[];
   legs: Leg[];
@@ -99,7 +101,7 @@ const memberNames = ['Maya', 'Eli', 'Noor', 'Sam', 'Inez', 'Jules', 'Kai', 'Ari'
 export function createRace(id: string, now: number): Race {
   const race: Race = {
     id, startsAt: now - 67 * 60_000, endsAt: now - 67 * 60_000 + DURATION,
-    minSpeed: 1.4, penaltyMode: 'points', teams: [], members: [], legs: [],
+    minSpeed: 1.4, timing: createTiming(), teams: [], members: [], legs: [],
     samples: [], activities: [], stravaSyncs: [], devinConsumption: [], violations: [], exchanges: new Map(),
   };
   for (const track of tracks) {
@@ -125,9 +127,9 @@ export function createRace(id: string, now: number): Race {
       }
     }
   }
-  ingest(race, { id: 'seed-1', teamId: 'startup-2', memberId: 'startup-2-2', harness: 'claude-code', kind: 'human', at: now - 130_000 }, now);
-  ingest(race, { id: 'seed-2', teamId: 'indie-2', memberId: 'indie-2-1', harness: 'devin', kind: 'human', at: now - 75_000 }, now);
-  ingest(race, { id: 'seed-3', teamId: 'indie-3', memberId: 'indie-3-2', harness: 'devin', kind: 'human', at: now - 52_000 }, now);
+  ingestSimulated(race, { id: 'seed-1', teamId: 'startup-2', memberId: 'startup-2-2', harness: 'claude-code', kind: 'human', at: now - 130_000 }, now);
+  ingestSimulated(race, { id: 'seed-2', teamId: 'indie-2', memberId: 'indie-2-1', harness: 'devin', kind: 'human', at: now - 75_000 }, now);
+  ingestSimulated(race, { id: 'seed-3', teamId: 'indie-3', memberId: 'indie-3-2', harness: 'devin', kind: 'human', at: now - 52_000 }, now);
   review(race, 'devin:indie-3:seed-3', 'confirmed', 'points', now - 32_000);
   return race;
 }
@@ -152,7 +154,7 @@ function completedLeg(race: Race, teamId: string, memberId: string, at: number, 
 
 function legMetres(race: Race, leg: Leg) {
   const end = leg.end ?? race.endsAt;
-  return race.samples.reduce((total, sample) => total + (sample.legId === leg.id && sample.at <= end ? sample.metres : 0), 0);
+  return race.timing.laps.filter(lap => lap.official && lap.legId === leg.id && lap.at < end).length * race.timing.metres;
 }
 
 export function recordStravaSync(race: Race, sync: Omit<StravaSync, 'id'>): StravaSync {
@@ -217,13 +219,6 @@ export function endLeg(race: Race, teamId: string, memberId: string, now: number
   race.exchanges.delete(teamId);
 }
 
-function distance(a: Fix, b: Fix) {
-  const rad = Math.PI / 180;
-  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lng - a.lng) * rad / 2) ** 2;
-  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, h)));
-}
-
 export function recordSample(race: Race, teamId: string, memberId: string, input: Fix | number, now: number) {
   requireWindow(race, now);
   const leg = activeLeg(race, teamId, now);
@@ -254,6 +249,7 @@ export function recordSample(race: Race, teamId: string, memberId: string, input
     ? (continuous ? previous.slowSince ?? at : at)
     : null;
   race.samples.push({ legId: leg.id, at, speed, slowSince, metres, source, ...(typeof input === 'number' ? {} : { fix: input }) });
+  if (typeof input !== 'number') phoneCheckpoint(race, leg, input);
 }
 
 export function motionAt(race: Race, leg: Leg, at: number) {
@@ -272,6 +268,14 @@ export function eventKey(event: Activity) {
 }
 
 export function ingest(race: Race, event: Activity, now: number) {
+  return recordActivity(race, event, now, true);
+}
+
+export function ingestSimulated(race: Race, event: Activity, now: number) {
+  return recordActivity(race, event, now, false);
+}
+
+function recordActivity(race: Race, event: Activity, now: number, autoPenalty: boolean) {
   requireMember(race, event.teamId, event.memberId);
   if (event.at > now + 2_000) throw new RaceError('Event timestamp is in the future.');
   if (race.activities.some(item => eventKey(item) === eventKey(event))) return false;
@@ -281,7 +285,14 @@ export function ingest(race: Race, event: Activity, now: number) {
   const status = leg && leg.memberId === event.memberId ? motionAt(race, leg, event.at).status : null;
   const reason = !leg ? 'No active runner' : !status ? 'Not the active runner' : status === 'Moving' ? null
     : status === 'Unknown' ? 'Motion unverified' : status;
-  if (reason) race.violations.unshift({ event, reason, decision: 'pending', proposed: reason === 'Motion unverified' ? null : race.penaltyMode });
+  if (reason) {
+    const violation: Violation = { event, reason, decision: 'pending' };
+    if (autoPenalty && now < race.endsAt && (reason === 'Stationary' || reason === 'Not the active runner' || reason === 'No active runner')) {
+      violation.applied = 'time';
+      violation.appliedAt = now;
+    }
+    race.violations.unshift(violation);
+  }
   return true;
 }
 
@@ -289,8 +300,8 @@ export function review(race: Race, id: string, decision: Exclude<Decision, 'pend
   const violation = race.violations.find(item => eventKey(item.event) === id);
   if (!violation) throw new RaceError('Review item not found.');
   if (violation.reason === 'Motion unverified' && decision === 'confirmed') throw new RaceError('Missing motion alone cannot support a penalty.');
-  if (decision === 'confirmed' && mode === 'time' && now >= race.endsAt) throw new RaceError('The race has ended. Use the announced late-ruling policy.');
-  const sameSanction = violation.decision === 'confirmed' && violation.applied === mode;
+  const sameSanction = violation.applied === mode;
+  if (decision === 'confirmed' && mode === 'time' && !sameSanction && now >= race.endsAt) throw new RaceError('The race has ended. Use the announced late-ruling policy.');
   violation.decision = decision;
   violation.applied = decision === 'confirmed' ? mode : undefined;
   violation.appliedAt = decision === 'confirmed' ? (sameSanction ? violation.appliedAt : now) : undefined;
@@ -299,16 +310,20 @@ export function review(race: Race, id: string, decision: Exclude<Decision, 'pend
 export function leaderboard(race: Race, now: number) {
   const at = Math.min(now, race.endsAt);
   return race.teams.map(team => {
-    const legs = new Set(race.legs.filter(leg => leg.teamId === team.id).map(leg => leg.id));
+    const legs = new Map(race.legs.filter(leg => leg.teamId === team.id).map(leg => [leg.id, leg]));
     const liveLeg = now < race.endsAt ? activeLeg(race, team.id, at) : undefined;
-    const samples = race.samples.filter(sample => legs.has(sample.legId) && sample.at <= at);
-    const confirmed = race.violations.filter(item => item.event.teamId === team.id && item.decision === 'confirmed');
-    const held = (time: number) => confirmed.some(item => item.applied === 'time' && item.appliedAt != null && time >= item.appliedAt && time < item.appliedAt + NEUTRAL_MS);
+    const laps = race.timing.laps.filter(lap => {
+      const leg = legs.get(lap.legId);
+      return lap.official && leg && lap.at <= at && lap.at < (leg.end ?? race.endsAt);
+    });
+    const incidents = race.violations.filter(item => item.event.teamId === team.id);
+    const confirmed = incidents.filter(item => item.decision === 'confirmed');
     const seedStart = race.startsAt + 67 * 60_000;
     const seeded = team.seedMetres + Math.max(0, at - seedStart) / 1000 * team.seedRate;
-    const timeMetres = samples.reduce((total, sample) => total + (held(sample.at) ? sample.metres : 0), 0);
-    const ranges = confirmed.filter(item => item.applied === 'time' && item.appliedAt != null)
-      .map(item => [Math.max(seedStart, item.appliedAt!), Math.min(at, item.appliedAt! + NEUTRAL_MS)])
+    const holds = incidents.flatMap(item => item.applied === 'time' && item.appliedAt != null
+      ? [[item.appliedAt, item.appliedAt + NEUTRAL_MS]] : []);
+    const timeMetres = laps.filter(lap => holds.some(([start, end]) => lap.creditStartedAt < end && start < lap.at)).length * race.timing.metres;
+    const ranges = holds.map(([start, end]) => [Math.max(seedStart, start), Math.min(at, end)])
       .filter(([start, end]) => end > start).sort((a, b) => a[0] - b[0]);
     let until = seedStart;
     let heldSeconds = 0;
@@ -316,23 +331,23 @@ export function leaderboard(race: Race, now: number) {
       heldSeconds += Math.max(0, end - Math.max(start, until)) / 1000;
       until = Math.max(until, end);
     }
-    const metres = seeded + samples.reduce((total, sample) => total + sample.metres, 0);
+    const metres = seeded + laps.length * race.timing.metres;
     const scoredMetres = Math.max(0, metres - timeMetres - heldSeconds * team.seedRate);
     const deduction = Math.min(SANCTION_CAP, confirmed.filter(item => item.applied === 'points').length * POINTS_RATE);
     return {
-      ...team, metres, scoredMetres, deduction, score: scoredMetres / 1000 * team.projectScore * (1 - deduction),
+      ...team, laps, metres, scoredMetres, deduction, score: scoredMetres / 1000 * team.projectScore * (1 - deduction),
       confirmed: confirmed.length, runner: liveLeg ? race.members.find(member => member.id === liveLeg.memberId) : undefined,
       ...(liveLeg ? motionAt(race, liveLeg, at) : { status: 'Unknown' as Motion, stopExceeded: false, speed: null, acceleration: null }),
     };
   }).sort((a, b) => b.score - a.score);
 }
 
-export function snapshot(race: Race, now: number) {
+export function snapshot(race: Race, now: number, chipSimulation = true) {
   const seedStart = race.startsAt + 67 * 60_000;
   const tick = Math.floor((Math.min(now, race.endsAt - 1) - seedStart) / 35_000);
   if (tick > 0) {
     const teamId = `startup-${tick % 18 + 2}`;
-    ingest(race, {
+    ingestSimulated(race, {
       id: `sim-${tick}`, teamId, memberId: `${teamId}-2`, harness: 'codex',
       at: seedStart + tick * 35_000, kind: tick % 3 === 0 ? 'human' : 'usage',
       ...(tick % 3 === 0 ? {} : { inputTokens: 1480 + tick, outputTokens: 390 }),
@@ -355,7 +370,9 @@ export function snapshot(race: Race, now: number) {
     return { ...sync, relayMetres: leg ? legMetres(race, leg) : null };
   }).sort((a, b) => b.syncedAt - a.syncedAt);
   return {
-    startsAt: race.startsAt, endsAt: race.endsAt, now, minSpeed: race.minSpeed, penaltyMode: race.penaltyMode,
+    startsAt: race.startsAt, endsAt: race.endsAt, now, minSpeed: race.minSpeed,
+    trackingMode: race.timing.mode, lapMetres: race.timing.metres, minLapSeconds: race.timing.minLapMs / 1000, chipSimulation,
+    lapDisagreements: lapDisagreements(race.timing, race.legs, now, race.endsAt),
     teams: leaderboard(race, now).map(team => {
       const syncs = stravaSyncs.filter(sync => sync.teamId === team.id);
       const matched = syncs.filter(sync => sync.relayMetres !== null);
