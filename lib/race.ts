@@ -136,9 +136,9 @@ export function requireMember(race: Race, teamId: string, memberId: string) {
   if (!race.members.some(member => member.id === memberId && member.teamId === teamId)) throw new RaceError('Member is not on this team.');
 }
 
-export function completedLeg(race: Race, teamId: string, memberId: string, legId?: string) {
+function completedLeg(race: Race, teamId: string, memberId: string, legId?: string, syncedLegIds?: Set<string>) {
   return race.legs.findLast(leg => leg.teamId === teamId && leg.memberId === memberId &&
-    leg.end !== undefined && (legId === undefined || leg.id === legId));
+    leg.end !== undefined && (legId === undefined || leg.id === legId) && !syncedLegIds?.has(leg.id));
 }
 
 function legMetres(race: Race, legId: string) {
@@ -165,7 +165,10 @@ export function simulateStravaLeg(
   race: Race, teamId: string, memberId: string, now: number,
   options: { legId?: string; distanceMetres?: number; movingTimeSec?: number } = {},
 ) {
-  const leg = completedLeg(race, teamId, memberId, options.legId);
+  const syncedLegIds = new Set(race.stravaSyncs.flatMap(sync => sync.legId === undefined ? [] : [sync.legId]));
+  const leg = options.legId === undefined
+    ? completedLeg(race, teamId, memberId, undefined, syncedLegIds) ?? completedLeg(race, teamId, memberId)
+    : completedLeg(race, teamId, memberId, options.legId);
   if (options.legId !== undefined && !leg) throw new RaceError('Choose a completed leg for this runner.');
   const key = leg ? leg.id : `unmatched-${memberId}`;
   return recordStravaSync(race, {

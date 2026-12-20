@@ -149,3 +149,19 @@ test('keeps unmatched demo activities separate and never exposes webhook data in
   assert.throws(() => recordStravaSync(race, { ...payload, activityId: '456', distanceMetres: -1 }), /Invalid Strava distance/);
   assert.throws(() => simulateStravaLeg(race, teamId, memberId, now, { legId: 'seed-indie-4' }), /completed leg/);
 });
+
+test('syncs the latest unsynced completed leg before falling back to the latest leg', () => {
+  const race = start();
+  endLeg(race, team, first, now + 10_000);
+  openExchange(race, team, '654321', now + 20_000);
+  startLeg(race, team, first, '654321', 'leg-2', now + 20_000);
+  endLeg(race, team, first, now + 30_000);
+
+  const latest = simulateStravaLeg(race, team, first, now + 31_000);
+  const earlier = simulateStravaLeg(race, team, first, now + 32_000);
+  assert.equal(latest.legId, 'leg-2');
+  assert.equal(earlier.legId, 'leg-1');
+  assert.notEqual(latest.activityId, earlier.activityId);
+  assert.equal(simulateStravaLeg(race, team, first, now + 33_000), latest);
+  assert.equal(simulateStravaLeg(race, team, first, now + 34_000, { legId: 'leg-1' }), earlier);
+});
