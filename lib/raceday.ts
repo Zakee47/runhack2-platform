@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { harnessInfo } from './harnesses.ts';
 import { createTiming, distance } from './laps.ts';
 import {
-  activeLeg, DURATION, eventKey, FRESH_MS, harnesses, leaderboard, marshalReasons, NEUTRAL_MS, POINTS_RATE,
+  activeLeg, DURATION, eventKey, inPlay, FRESH_MS, harnesses, leaderboard, marshalReasons, NEUTRAL_MS, POINTS_RATE,
   RaceError, requireMember, requireWindow, review, tracks,
 } from './race.ts';
 import type {
@@ -23,7 +23,7 @@ export function createRaceDay(id: string, config: RaceDayConfig): Race {
   return {
     id, startsAt: config.startsAt, endsAt: config.startsAt + DURATION, minSpeed: 1.4, timing, teams: [], members: [], legs: [],
     samples: [], activities: [], stravaSyncs: [], devinConsumption: [], violations: [], exchanges: new Map(),
-    mode: 'race', checkIns: {}, pairings: [], connections: [], repoEvents: [], devinOrgs: {}, githubOwners: {},
+    mode: 'race', clock: { state: 'ready', pauses: [] }, checkIns: {}, pairings: [], connections: [], repoEvents: [], devinOrgs: {}, githubOwners: {},
     ...(config.zone ? { handoffZone: config.zone } : {}),
   };
 }
@@ -190,6 +190,34 @@ export function handoff(race: Race, event: Handoff, now: number) {
   race.legs.push({ id: event.id, teamId: event.teamId, memberId: event.memberId, start: now, startMethod: event.method });
 }
 
+// The single race clock. The start gun sets the window, a pause stops every credit and ruling and pushes the
+// finish back by its length, and the finish whistle closes the window for good.
+export function clock(race: Race, action: 'start' | 'pause' | 'resume' | 'finish', now: number, note?: string) {
+  const state = race.clock;
+  if (!state) throw new RaceError('The rehearsal has no race clock.');
+  const open = state.pauses.at(-1);
+  if (action === 'start') {
+    if (state.state !== 'ready') throw new RaceError('The race has already started.');
+    race.startsAt = now;
+    race.endsAt = now + DURATION;
+    state.state = 'running';
+  } else if (action === 'pause') {
+    if (state.state !== 'running' || now >= race.endsAt) throw new RaceError('Only a running race can be paused.');
+    state.pauses.push({ from: now, ...(note ? { note: text(note, 'pause reason', 120) } : {}) });
+    state.state = 'paused';
+  } else if (action === 'resume') {
+    if (state.state !== 'paused' || !open) throw new RaceError('The race is not paused.');
+    open.to = now;
+    race.endsAt += now - open.from;
+    state.state = 'running';
+  } else {
+    if (state.state === 'ready' || state.state === 'finished') throw new RaceError('The race is not running.');
+    if (open && open.to === undefined) open.to = now;
+    race.endsAt = Math.min(race.endsAt, now);
+    state.state = 'finished';
+  }
+}
+
 export function fileIncident(race: Race, input: { id: string; teamId: string; memberId: string; reason: string; at: number }, now: number) {
   requireMember(race, input.teamId, input.memberId);
   const reason = marshalReasons.find(item => item === input.reason);
@@ -229,6 +257,7 @@ export function rule(race: Race, id: string, decision: Exclude<Decision, 'pendin
 
 export function recordRepoEvent(race: Race, event: RepoEvent) {
   team(race, event.teamId);
+  if (event.at < race.startsAt || event.at >= race.endsAt || !inPlay(race, event.at)) return false;
   if (race.repoEvents.some(item => item.id === event.id)) return false;
   race.repoEvents.push(event);
   return true;
@@ -305,6 +334,8 @@ export function publicBoard(race: Race, now: number) {
   for (const event of race.repoEvents) commits[event.teamId] = (commits[event.teamId] ?? 0) + event.commits;
   return {
     mode: race.mode, startsAt: race.startsAt, endsAt: race.endsAt, now, lapMetres: race.timing.metres,
+    clock: race.clock ? { state: now >= race.endsAt && race.clock.state === 'running' ? 'finished' as const : race.clock.state, pausedAt: race.clock.state === 'paused' ? race.clock.pauses.at(-1)?.from ?? null : null, note: race.clock.state === 'paused' ? race.clock.pauses.at(-1)?.note ?? null : null }
+      : { state: now >= race.endsAt ? 'finished' as const : 'running' as const, pausedAt: null, note: null },
     teams: leaderboard(race, now).map(entry => ({
       id: entry.id, name: entry.name, track: entry.track, build: entry.build, laps: entry.laps.length, metres: entry.metres,
       scoredMetres: entry.scoredMetres, projectScore: entry.projectScore, deduction: entry.deduction, score: entry.score,

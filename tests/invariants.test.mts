@@ -29,6 +29,7 @@ function seeded() {
   run({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });
   run({ at: t0 - 1000, type: 'team.add', team: { id: 'solo', name: 'Solo', track: 'Indie', runners } });
   for (const id of ['acme-1', 'acme-2', 'acme-3', 'solo-1']) run({ at: t0 - 900, type: 'checkin', memberId: id, present: true });
+  run({ at: t0, type: 'clock', action: 'start' });
   return { path, journal, race: journal.race, run };
 }
 
@@ -285,4 +286,40 @@ test('R16: the platform sends no email', () => {
   for (const file of [...walk('app'), ...walk('lib'), ...walk('scripts')]) {
     assert.equal(/nodemailer|sendgrid|mailgun|smtp:\/\/|api\.resend\.com|sendMail\(/i.test(readFileSync(file, 'utf8')), false, file);
   }
+});
+
+test('R17: one organizer-owned clock starts, pauses and finishes the race, and nothing outside it counts', () => {
+  const { path, journal } = open();
+  const race = journal.race;
+  const run = (command: Command) => journal.commit(command);
+  run({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });
+  run({ at: t0 - 1000, type: 'team.link', teamId: 'acme', githubOwner: 'runhack/acme' });
+  run({ at: t0 - 900, type: 'checkin', memberId: 'acme-1', present: true });
+  assert.throws(() => run(tapIn('acme-1', t0 + 60_000)), /has not started/);
+  run(prompt('acme-1', t0 + 61_000));
+  assert.equal(race.violations.length, 0);
+  const gun = t0 + 120_000;
+  run({ at: gun, type: 'clock', action: 'start' });
+  assert.equal(race.startsAt, gun);
+  assert.throws(() => run({ at: gun + 1, type: 'clock', action: 'start' }), /already started/);
+  run(tapIn('acme-1', gun + 1000));
+  run({ at: gun + 10_000, type: 'clock', action: 'pause', note: 'Medical on the back straight' });
+  const end = race.endsAt;
+  assert.throws(() => run(moving('acme-1', gun + 11_000, 0)), /paused/);
+  run(prompt('acme-1', gun + 12_000));
+  assert.equal(run({ at: gun + 13_000, type: 'repo', event: { id: 'paused', teamId: 'acme', at: gun + 13_000, kind: 'push', commits: 2 } }), false);
+  assert.equal(race.violations.length, 0);
+  assert.equal(publicBoard(race, gun + 14_000).clock.note, 'Medical on the back straight');
+  run({ at: gun + 70_000, type: 'clock', action: 'resume' });
+  assert.equal(race.endsAt, end + 60_000);
+  assert.equal(activeLeg(race, 'acme', gun + 71_000)?.memberId, 'acme-1');
+  run({ at: gun + 80_000, type: 'clock', action: 'finish' });
+  assert.equal(race.endsAt, gun + 80_000);
+  assert.throws(() => run(tapIn('acme-1', gun + 81_000)), /coding window is closed/);
+  run(prompt('acme-1', gun + 82_000));
+  assert.equal(run({ at: gun + 83_000, type: 'repo', event: { id: 'late', teamId: 'acme', at: gun + 83_000, kind: 'push', commits: 9 } }), false);
+  assert.equal(race.violations.length, 0);
+  assert.equal(race.repoEvents.length, 0);
+  assert.equal(publicBoard(race, gun + 90_000).clock.state, 'finished');
+  assert.equal(open(path).journal.race.endsAt, race.endsAt);
 });

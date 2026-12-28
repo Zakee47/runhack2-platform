@@ -1,10 +1,10 @@
 import { appendFileSync, closeSync, existsSync, fdatasyncSync, openSync, readFileSync } from 'node:fs';
 import { recordChipRead, setTrackingMode } from './laps.ts';
 import type { TrackingMode } from './laps.ts';
-import { harnesses, ingest, RaceError, recordSample } from './race.ts';
+import { harnesses, ingest, inPlay, RaceError, recordSample } from './race.ts';
 import type { Activity, ConnectionPath, Decision, Fix, Harness, PenaltyMode, Race, RepoEvent, Track } from './race.ts';
 import {
-  addTeam, checkIn, createRaceDay, dispute, fileIncident, handoff, issuePairing, linkTeam, recordRepoEvent, redeemPairing,
+  addTeam, checkIn, clock, createRaceDay, dispute, fileIncident, handoff, issuePairing, linkTeam, recordRepoEvent, redeemPairing,
   revokeConnection, rule, setRunner,
 } from './raceday.ts';
 import type { Handoff, RaceDayConfig } from './raceday.ts';
@@ -29,6 +29,7 @@ export type Command = { at: number } & (
   | { type: 'dispute'; id: string; teamId: string | null }
   | { type: 'score'; teamId: string; score: number }
   | { type: 'repo'; event: RepoEvent }
+  | { type: 'clock'; action: 'start' | 'pause' | 'resume' | 'finish'; note?: string }
 );
 
 export function apply(race: Race, command: Command): unknown {
@@ -46,7 +47,9 @@ export function apply(race: Race, command: Command): unknown {
       if (typeof command.fix !== 'object' || command.fix === null) throw new RaceError('A live race accepts phone fixes only.');
       return recordSample(race, command.teamId, command.memberId, command.fix, now);
     case 'activity': return ingest(race, command.event, now);
-    case 'chip': return recordChipRead(race, command.read, { readerId: command.readerId, tags: new Map(Object.entries(command.tags)) }, now);
+    case 'chip':
+      if (!inPlay(race, command.read.at)) return 'ignored';
+      return recordChipRead(race, command.read, { readerId: command.readerId, tags: new Map(Object.entries(command.tags)) }, now);
     case 'tracking.mode': return setTrackingMode(race.timing, command.mode, now);
     case 'review': return rule(race, command.id, command.decision, command.mode, now);
     case 'incident': return fileIncident(race, { id: command.id, teamId: command.teamId, memberId: command.memberId, reason: command.reason, at: command.observedAt }, now);
@@ -59,6 +62,7 @@ export function apply(race: Race, command: Command): unknown {
       return;
     }
     case 'repo': return recordRepoEvent(race, command.event);
+    case 'clock': return clock(race, command.action, now, command.note);
   }
 }
 

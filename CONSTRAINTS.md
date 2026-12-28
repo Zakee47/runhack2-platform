@@ -37,7 +37,7 @@ Rules of the race that code must not break. Each one is pinned by the named test
 | --- | --- |
 | R1 | A human prompt is stored as its fact, UTC time and sender only. Prompt text, file paths, repository contents and model output are never stored, logged or journalled. |
 | R2 | A team has exactly 3 runners and at most 1 active runner at any instant. |
-| R3 | A runner change is a tap-out in the handoff zone with a current marshal code. No physical baton exists. |
+| R3 | A runner change is a tap-out in the handoff zone, verified by the runner's phone geofence, a kiosk, a chip mat or a marshal. No physical baton exists. |
 | R4 | A lap not completed when its runner taps out does not count. |
 | R5 | A division holds at most 20 teams: 20 startup and 20 indie. |
 | R6 | Indie teams connect Devin only. Startup teams connect any supported harness or their own custom one. |
@@ -48,9 +48,10 @@ Rules of the race that code must not break. Each one is pinned by the named test
 | R11 | A disputed marshal-observed incident is overturned only with telemetry evidence covering that moment. With none, it stands against the team. |
 | R12 | The public board carries no pending allegation, handoff code, token, position trace or contact detail. |
 | R13 | Pairing codes and connection tokens are stored and journalled as SHA-256 hashes, compared in constant time, and a pairing code works once. |
-| R14 | In race mode every state change is appended to the journal before it is acknowledged, and replaying the journal rebuilds the same race. |
+| R14 | In race mode every state change is appended to the journal before it is acknowledged, and replaying the journal rebuilds the same race. Strava and Devin usage imports are advisory, re-importable and outside the journal. |
 | R15 | In race mode no simulated or synthetic event is accepted. |
 | R16 | The platform sends no email. No mail dependency, SMTP client or mail API call exists in the tree. |
+| R17 | One clock, owned by the organizer, starts, pauses and finishes the race. Nothing before the start, during a pause or after the finish is credited or ruled on, and a pause moves the finish back by its length. |
 
 ## Measured, not yet enforced
 

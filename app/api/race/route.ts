@@ -121,6 +121,10 @@ function raceDay(race: Race, who: Role, input: Record<string, unknown>, now: num
     case 'judged-score':
       commit({ at: now, type: 'score', teamId: string(input.teamId, 'team'), score: number(input.score, 'judged score', 0, 100) });
       return {};
+    case 'clock':
+      if (input.do !== 'start' && input.do !== 'pause' && input.do !== 'resume' && input.do !== 'finish') throw new RaceError('Invalid clock action.');
+      commit({ at: now, type: 'clock', action: input.do, ...(typeof input.note === 'string' && input.note ? { note: input.note } : {}) });
+      return {};
     case 'tracking-mode': {
       const mode = trackingModes.find(item => item === input.mode);
       if (!mode) throw new RaceError('Invalid tracking mode.');

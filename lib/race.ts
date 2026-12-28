@@ -35,6 +35,8 @@ export interface RepoEvent { id: string; teamId: string; memberId?: string; at: 
 export const handoffMethods = ['geofence', 'kiosk', 'rfid-mat', 'marshal', 'code'] as const;
 export type HandoffMethod = typeof handoffMethods[number];
 export interface Leg { id: string; teamId: string; memberId: string; start: number; end?: number; startMethod?: HandoffMethod; endMethod?: HandoffMethod }
+// The race clock the key organizer owns. Absent in the rehearsal, where the race is always running.
+export interface Clock { state: 'ready' | 'running' | 'paused' | 'finished'; pauses: { from: number; to?: number; note?: string }[] }
 export interface HandoffZone { lat: number; lng: number; radius: number }
 export interface Fix { at: number; lat: number; lng: number; accuracy: number; speed?: number; motion?: number }
 export interface Sample {
@@ -104,6 +106,7 @@ export interface Race {
   devinOrgs: Record<string, string>;
   githubOwners: Record<string, string>;
   handoffZone?: HandoffZone;
+  clock?: Clock;
 }
 
 export class RaceError extends Error {}
@@ -217,7 +220,15 @@ export function simulateStravaLeg(
   });
 }
 
+// True when the race was live at that instant: started, not finished and not inside an incident pause.
+export function inPlay(race: Race, at: number) {
+  if (!race.clock) return true;
+  return race.clock.state !== 'ready' && !race.clock.pauses.some(pause => pause.from <= at && (pause.to === undefined || at < pause.to));
+}
+
 export function requireWindow(race: Race, now: number) {
+  if (race.clock?.state === 'ready') throw new RaceError('The race has not started.');
+  if (race.clock?.state === 'paused') throw new RaceError('The race is paused.');
   if (now < race.startsAt || now >= race.endsAt) throw new RaceError('The coding window is closed.');
 }
 
@@ -312,7 +323,7 @@ function recordActivity(race: Race, event: Activity, now: number, autoPenalty: b
   if (event.at > now + 2_000) throw new RaceError('Event timestamp is in the future.');
   if (race.activities.some(item => eventKey(item) === eventKey(event))) return false;
   race.activities.push(event);
-  if (event.kind !== 'human' || event.at < race.startsAt || event.at >= race.endsAt) return true;
+  if (event.kind !== 'human' || event.at < race.startsAt || event.at >= race.endsAt || !inPlay(race, event.at)) return true;
   const leg = activeLeg(race, event.teamId, event.at);
   const status = leg && leg.memberId === event.memberId ? motionAt(race, leg, event.at).status : null;
   const reason = !leg ? 'No active runner' : !status ? 'Not the active runner' : status === 'Moving' ? null
