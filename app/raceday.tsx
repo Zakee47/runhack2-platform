@@ -4,14 +4,17 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { harnessInfo } from '../lib/harnesses';
+import { trackingModes } from '../lib/laps';
 import { eventKey, harnesses, marshalReasons, tracks } from '../lib/race';
 import type { RaceView } from './api/race/route';
 
 type Action = Record<string, unknown>;
+type Pairing = { memberId: string; code: string; command: string | null };
 
 function useRace() {
   const [data, setData] = useState<RaceView | null>(null);
   const [error, setError] = useState('');
+  const [pairing, setPairing] = useState<Pairing | null>(null);
   const load = useCallback(async () => {
     try {
       const response = await fetch('/api/race', { cache: 'no-store' });
@@ -31,10 +34,11 @@ function useRace() {
       if (!response.ok) { setError(result.error ?? 'That did not work.'); return null; }
       setError('');
       if (path === '/api/race') setData(result); else await load();
+      if (action.action === 'pair') setPairing(result.raceDay.pairing ?? null);
       return result as RaceView;
     } catch { setError('Connection lost. Try again.'); return null; }
   }, [load]);
-  return { data, error, send, setError };
+  return { data, error, send, setError, pairing };
 }
 
 function time(ms: number) {
@@ -108,11 +112,10 @@ function AddTeam({ send }: { send: (action: Action) => Promise<unknown> }) {
 
 const coverageLabel = { live: 'Events arriving', paired: 'Connected, no event yet', opaque: 'Not connected: marshal watches' };
 
-function TeamCard({ data, teamId, send }: { data: RaceView; teamId: string; send: (action: Action) => Promise<RaceView | null> }) {
+function TeamCard({ data, teamId, send, pairing }: { data: RaceView; teamId: string; send: (action: Action) => Promise<RaceView | null>; pairing: Pairing | null }) {
   const desk = data.raceDay.desk!;
   const team = data.teams.find(item => item.id === teamId)!;
   const [harness, setHarness] = useState<string>(team.track === 'Indie' ? 'devin' : 'claude-code');
-  const pairing = (data.raceDay as { pairing?: { memberId: string; code: string; command: string | null } }).pairing;
   const blur = (action: Action, key: string, before: string | undefined) => (event: React.FocusEvent<HTMLInputElement>) => {
     if (event.target.value.trim() !== (before ?? '')) void send({ ...action, [key]: event.target.value.trim() || null });
   };
@@ -122,6 +125,7 @@ function TeamCard({ data, teamId, send }: { data: RaceView; teamId: string; send
     <div className="desk-form">
       <label>GitHub organization or repository we admin<input defaultValue={desk.githubOwners[teamId] ?? ''} placeholder="runhack2/team-repo" onBlur={blur({ action: 'team-link', teamId }, 'githubOwner', desk.githubOwners[teamId])} /></label>
       <label>Devin organization ID<input defaultValue={desk.devinOrgs[teamId] ?? ''} placeholder="org-…" onBlur={blur({ action: 'team-link', teamId }, 'devinOrg', desk.devinOrgs[teamId])} /></label>
+      <label>Judged score (0 to 100)<input type="number" min={0} max={100} step={0.1} defaultValue={team.projectScore || ''} onBlur={event => { if (event.target.value !== '' && Number(event.target.value) !== team.projectScore) void send({ action: 'judged-score', teamId, score: Number(event.target.value) }); }} /></label>
       <label>Coding tool to pair<select value={harness} onChange={event => setHarness(event.target.value)}>{harnesses.filter(item => item !== 'generic').map(item => <option key={item} value={item}>{harnessInfo[item].label}</option>)}</select></label>
     </div>
     <table className="desk-table"><thead><tr><th>Runner</th><th>Checked in</th><th>GitHub login</th><th>Devin user ID</th><th>Pair</th><th>Marshal</th></tr></thead>
@@ -135,7 +139,7 @@ function TeamCard({ data, teamId, send }: { data: RaceView; teamId: string; send
           <td>
             <button onClick={() => void send({ action: 'pair', teamId, memberId: member.id, path: 'phone' })}>Phone</button>{' '}
             <button onClick={() => void send({ action: 'pair', teamId, memberId: member.id, path: 'hook', harness })}>Tool</button>
-            {pairing?.memberId === member.id && <p className="pair-code">Code <strong>{pairing.code}</strong>, valid 15 minutes, shown once.{pairing.command ? <><br />Run on their machine: <code>{pairing.command}</code></> : <><br />Enter it at /track on their phone.</>}</p>}
+            {pairing?.memberId === member.id && <p className="pair-code">Code <strong>{pairing.code}</strong>, shown once, here until you pair someone else.{pairing.command ? <><br />Run on their machine: <code>{pairing.command}</code></> : <><br />Enter it at /track on their phone.</>}</p>}
           </td>
           <td>
             <button onClick={() => void send({ action: 'handoff', teamId, memberId: member.id, direction: active ? 'out' : 'in' })}>{active ? 'Tap out' : 'Tap in'}</button>{' '}
@@ -175,7 +179,7 @@ function Queue({ data, send }: { data: RaceView; send: (action: Action) => Promi
 }
 
 export function Desk() {
-  const { data, error, send } = useRace();
+  const { data, error, send, pairing } = useRace();
   if (!data) return <Shell title="Race desk" error={error}><p className="loading">Loading…</p></Shell>;
   if (data.raceDay.mode !== 'race') return <Shell title="Race desk" error={error}><p className="panel">This server is running the rehearsal. Set RUNHACK_RACE=1 to open the race desk (see docs/RACE-DAY.md).</p></Shell>;
   if (data.raceDay.role !== 'organizer') return <Shell title="Race desk" error={error}><SignIn field="token" label="Organizer token" hint="For organizers and marshals. The token is set on the server as RUNHACK_ORGANIZER_TOKEN." send={send} /></Shell>;
@@ -188,7 +192,9 @@ export function Desk() {
       <h2>Teams ({data.teams.length}/40) · {checked}/{desk.members.length} runners checked in</h2>
       <p className="fine">Handoff zone: {desk.handoffZone ? `${desk.handoffZone.radius} m around ${desk.handoffZone.lat.toFixed(5)}, ${desk.handoffZone.lng.toFixed(5)}` : 'not set, so only a marshal, kiosk or chip mat can tap runners in and out'}.
         {desk.journal ? ` Journal: ${desk.journal.entries} entries${desk.journal.skipped ? `, ${desk.journal.skipped} unreadable` : ''}.` : ''}</p>
-      {tracks.map(track => <div key={track}><h3>{track}</h3>{data.teams.filter(team => team.track === track).map(team => <TeamCard key={team.id} data={data} teamId={team.id} send={send} />)}</div>)}
+      <label className="fine">Lap timing <select value={data.trackingMode} onChange={event => void send({ action: 'tracking-mode', mode: event.target.value })}>
+        {trackingModes.map(mode => <option key={mode} value={mode}>{{ 'phone-only': 'Phone GPS gates', rfid: 'Chip mat (RFID)', hybrid: 'Chip mat, phone as cross-check' }[mode]}</option>)}</select></label>
+      {tracks.map(track => <div key={track}><h3>{track}</h3>{data.teams.filter(team => team.track === track).map(team => <TeamCard key={team.id} data={data} teamId={team.id} send={send} pairing={pairing} />)}</div>)}
       <AddTeam send={send} />
     </section>
     <section className="panel"><h2>GitHub activity</h2>
