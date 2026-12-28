@@ -117,6 +117,8 @@ export function Control({ view, strava }: { view: View; strava?: string }) {
     <main>
       {error && <p className="alert" role="alert">{error}</p>}
       {!race ? <p className="loading" role="status">Loading race control…</p>
+        : view !== 'leaderboard' && 'raceDay' in race && (race.raceDay as { mode: string }).mode === 'race'
+          ? <p className="panel">The race is live. Runners use the <Link href="/track">runner page</Link>; organizers and marshals use the <Link href="/desk">race desk</Link>.</p>
         : view === 'leaderboard' ? <Board race={race} />
           : view === 'runner' ? <Runner race={race} submit={submit} busy={busy} strava={strava} />
             : <Organizer race={race} submit={submit} busy={busy} />}
