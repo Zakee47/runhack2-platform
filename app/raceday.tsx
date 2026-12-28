@@ -257,7 +257,7 @@ export function Track() {
         const id = eventKey(item.event);
         return <li className="incident" key={id}><div><strong>{item.reason}</strong><p>{time(item.event.at)} · {item.decision}{item.applied ? ` · ${item.applied === 'time' ? '2 min no credit' : '5% points'}` : ''}</p></div>
           {!item.disputedAt && item.decision !== 'dismissed' && <button onClick={() => void send({ action: 'dispute', id })}>Dispute</button>}
-          {item.disputedAt && <span className="fine">Disputed · a marshal will review</span>}</li>;
+          {item.disputedAt && <span className="fine">{item.decision === 'pending' ? 'Disputed · a marshal will review' : `Disputed · marshal ruled: ${item.decision}`}</span>}</li>;
       })}</ul>
     </section>
   </Shell>;
