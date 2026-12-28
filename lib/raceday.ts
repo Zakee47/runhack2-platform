@@ -334,7 +334,7 @@ export function publicBoard(race: Race, now: number) {
   const tools: Record<string, Set<Harness>> = {};
   const commits: Record<string, number> = {};
   for (const event of race.activities) {
-    if (event.at < race.startsAt) continue;
+    if (event.at < race.startsAt || event.at >= race.endsAt || !inPlay(race, event.at)) continue;
     if (event.kind === 'human') prompts[event.teamId] = (prompts[event.teamId] ?? 0) + 1;
     (tools[event.teamId] ??= new Set()).add(event.harness);
   }

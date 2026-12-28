@@ -288,6 +288,16 @@ test('R16: the platform sends no email', () => {
   }
 });
 
+test('R17: a prompt after the finish is not shown on the public board', () => {
+  const { journal, race } = seeded();
+  journal.commit({ at: t0 + 1000, type: 'handoff', event: { id: 'h1', teamId: 'acme', memberId: 'acme-1', action: 'in', method: 'marshal' } });
+  const prompt = (id: string, at: number) => journal.commit({ at, type: 'activity', event: { id, at, harness: 'codex', teamId: 'acme', memberId: 'acme-1', kind: 'human' } });
+  prompt('p1', t0 + 2000);
+  journal.commit({ at: t0 + 3000, type: 'clock', action: 'finish' });
+  prompt('p2', t0 + 4000);
+  assert.equal(publicBoard(race, t0 + 5000).teams.find(team => team.id === 'acme')?.prompts, 1);
+});
+
 test('R13: a pairing code entered in the wrong place is refused without being spent', () => {
   const { journal } = open();
   journal.commit({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });
