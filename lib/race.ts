@@ -2,8 +2,9 @@ import { createTiming, distance, lapDisagreements, phoneCheckpoint } from './lap
 import type { Timing } from './laps.ts';
 
 export const tracks = ['Startup', 'Indie'] as const;
-export const harnesses = ['devin', 'claude-code', 'codex', 'cursor', 'generic'] as const;
-export const modelHarnesses = [...harnesses, 'factory', 'pi', 'opencode', 't3'] as const;
+// The eight supported harnesses, a team's own (`custom`), and `generic` for unattributed proxy traffic.
+export const harnesses = ['devin', 'claude-code', 'codex', 'cursor', 'factory', 'pi', 'opencode', 't3', 'custom', 'generic'] as const;
+export const modelHarnesses = harnesses;
 export type Harness = typeof modelHarnesses[number];
 export type Track = typeof tracks[number];
 export type Motion = 'Moving' | 'Below pace' | 'Stationary' | 'Unknown';
@@ -21,8 +22,20 @@ export interface Team {
   strava?: string;
 }
 
-export interface Member { id: string; teamId: string; name: string }
-export interface Leg { id: string; teamId: string; memberId: string; start: number; end?: number }
+export interface Member { id: string; teamId: string; name: string; github?: string; devinUser?: string }
+export type ConnectionPath = 'devin-github' | 'hook' | 'workspace' | 'phone';
+export interface Pairing {
+  codeHash: string; teamId: string; memberId: string; harness: Harness | null; path: ConnectionPath; label?: string; expires: number;
+}
+export interface Connection {
+  id: string; tokenHash: string; teamId: string; memberId: string; harness: Harness | null; path: ConnectionPath;
+  label?: string; createdAt: number; revokedAt?: number;
+}
+export interface RepoEvent { id: string; teamId: string; memberId?: string; at: number; kind: 'push' | 'pull_request'; commits: number }
+export const handoffMethods = ['geofence', 'kiosk', 'rfid-mat', 'marshal', 'code'] as const;
+export type HandoffMethod = typeof handoffMethods[number];
+export interface Leg { id: string; teamId: string; memberId: string; start: number; end?: number; startMethod?: HandoffMethod; endMethod?: HandoffMethod }
+export interface HandoffZone { lat: number; lng: number; radius: number }
 export interface Fix { at: number; lat: number; lng: number; accuracy: number; speed?: number; motion?: number }
 export interface Sample {
   legId: string;
@@ -55,10 +68,14 @@ export interface StravaSync {
   syncedAt: number;
   source: 'webhook' | 'simulated';
 }
+// A marshal's observation or a motion finding is not agent telemetry, so it never carries a harness or an activity kind.
+export type IncidentEvent = Activity | (Pick<Activity, 'id' | 'teamId' | 'memberId' | 'at'> & { harness: 'marshal' | 'motion'; kind: 'observed' });
+export const marshalReasons = ['Prompting while stationary', 'Prompting by a non-active runner', 'Prompting below pace', 'Tap-out outside the handoff zone'] as const;
 export interface Violation {
-  event: Activity;
-  reason: 'No active runner' | 'Not the active runner' | 'Stationary' | 'Below pace' | 'Motion unverified';
+  event: IncidentEvent;
+  reason: 'No active runner' | 'Not the active runner' | 'Stationary' | 'Below pace' | 'Motion unverified' | 'Stopped over 30s' | typeof marshalReasons[number];
   decision: Decision;
+  disputedAt?: number;
   applied?: PenaltyMode;
   appliedAt?: number;
 }
@@ -79,6 +96,14 @@ export interface Race {
   devinConsumption: DevinConsumption[];
   violations: Violation[];
   exchanges: Map<string, { code: string; expires: number }>;
+  mode: 'demo' | 'race';
+  checkIns: Record<string, number>;
+  pairings: Pairing[];
+  connections: Connection[];
+  repoEvents: RepoEvent[];
+  devinOrgs: Record<string, string>;
+  githubOwners: Record<string, string>;
+  handoffZone?: HandoffZone;
 }
 
 export class RaceError extends Error {}
@@ -103,6 +128,7 @@ export function createRace(id: string, now: number): Race {
     id, startsAt: now - 67 * 60_000, endsAt: now - 67 * 60_000 + DURATION,
     minSpeed: 1.4, timing: createTiming(), teams: [], members: [], legs: [],
     samples: [], activities: [], stravaSyncs: [], devinConsumption: [], violations: [], exchanges: new Map(),
+    mode: 'demo', checkIns: {}, pairings: [], connections: [], repoEvents: [], devinOrgs: {}, githubOwners: {},
   };
   for (const track of tracks) {
     for (let index = 0; index < 20; index++) {
@@ -249,6 +275,12 @@ export function recordSample(race: Race, teamId: string, memberId: string, input
     ? (continuous ? previous.slowSince ?? at : at)
     : null;
   race.samples.push({ legId: leg.id, at, speed, slowSince, metres, source, ...(typeof input === 'number' ? {} : { fix: input }) });
+  if (slowSince !== null && at - slowSince >= STOP_MS) {
+    const id = `stop-${leg.id}-${slowSince}`;
+    if (!race.violations.some(item => item.event.id === id)) {
+      race.violations.unshift({ event: { id, teamId, memberId, at: slowSince + STOP_MS, harness: 'motion', kind: 'observed' }, reason: 'Stopped over 30s', decision: 'pending' });
+    }
+  }
   if (typeof input !== 'number') phoneCheckpoint(race, leg, input);
 }
 
@@ -263,7 +295,7 @@ export function motionAt(race: Race, leg: Leg, at: number) {
   };
 }
 
-export function eventKey(event: Activity) {
+export function eventKey(event: Pick<IncidentEvent, 'harness' | 'teamId' | 'id'>) {
   return `${event.harness}:${event.teamId}:${event.id}`;
 }
 
@@ -345,7 +377,7 @@ export function leaderboard(race: Race, now: number) {
 export function snapshot(race: Race, now: number, chipSimulation = true) {
   const seedStart = race.startsAt + 67 * 60_000;
   const tick = Math.floor((Math.min(now, race.endsAt - 1) - seedStart) / 35_000);
-  if (tick > 0) {
+  if (tick > 0 && race.mode === 'demo') {
     const teamId = `startup-${tick % 18 + 2}`;
     ingestSimulated(race, {
       id: `sim-${tick}`, teamId, memberId: `${teamId}-2`, harness: 'codex',
