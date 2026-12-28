@@ -325,7 +325,10 @@ export function feed(race: Race, now: number, limit = 40): FeedItem[] {
     if (item.applied === 'time') items.push({ at: item.appliedAt, teamId: item.event.teamId, kind: 'sanction', text: `${NEUTRAL_MS / 60_000} minute no-credit hold` });
     else if (item.applied === 'points' && item.decision === 'confirmed') items.push({ at: item.appliedAt, teamId: item.event.teamId, kind: 'sanction', text: `${POINTS_RATE * 100}% deduction confirmed` });
   }
-  return items.sort((a, b) => b.at - a.at).slice(0, limit);
+  // The limit is per division, so a board showing one division never loses its events to the other.
+  const track = new Map(race.teams.map(team => [team.id, team.track]));
+  const kept: Record<string, number> = {};
+  return items.sort((a, b) => b.at - a.at).filter(item => (kept[track.get(item.teamId) ?? ''] = (kept[track.get(item.teamId) ?? ''] ?? 0) + 1) <= limit);
 }
 
 // The stadium board. It is built field by field so nothing private reaches it by default.
