@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -303,6 +303,18 @@ test('R14: gates added after the race was opened survive a restart without them'
   const gates = [{ lat: 51.5, lng: -0.1 }, { lat: 51.501, lng: -0.1 }];
   assert.deepEqual(openJournal(path, 'race', { startsAt: t0, zone, gates }).race.timing.gates, gates);
   assert.deepEqual(openJournal(path, 'race', { startsAt: t0, zone }).race.timing.gates, gates);
+});
+
+test('R14: a record torn by a crash is dropped and the journal stays readable', () => {
+  const { path, run } = seeded();
+  run({ at: t0 + 1000, type: 'handoff', event: { id: 'h1', teamId: 'acme', memberId: 'acme-1', action: 'in', method: 'marshal' } });
+  appendFileSync(path, '{"at":1,"type":"hand');
+  const reopened = openJournal(path, 'race', { startsAt: t0, zone });
+  assert.equal(reopened.skipped, 1);
+  reopened.commit({ at: t0 + 2000, type: 'handoff', event: { id: 'h2', teamId: 'acme', memberId: 'acme-2', action: 'in', method: 'marshal' } });
+  const again = openJournal(path, 'race', { startsAt: t0, zone });
+  assert.equal(again.skipped, 0);
+  assert.equal(activeLeg(again.race, 'acme', t0 + 3000)?.memberId, 'acme-2');
 });
 
 test('R13: a pairing code entered in the wrong place is refused without being spent', () => {

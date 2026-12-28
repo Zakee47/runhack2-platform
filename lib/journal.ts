@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, fdatasyncSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fdatasyncSync, openSync, readFileSync, truncateSync } from 'node:fs';
 import { recordChipRead, setTrackingMode } from './laps.ts';
 import type { TrackingMode } from './laps.ts';
 import { harnesses, ingest, inPlay, RaceError, recordSample } from './race.ts';
@@ -91,7 +91,14 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
   let skipped = 0;
   let lateGates: RaceDayConfig['gates'];
   if (existsSync(path)) {
-    const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
+    const raw = readFileSync(path);
+    // A crash mid-write leaves a final line with no newline. It is cut off so the next record starts on its own line.
+    const whole = raw.lastIndexOf(10) + 1;
+    if (whole < raw.length) {
+      truncateSync(path, whole);
+      skipped++;
+    }
+    const lines = raw.subarray(0, whole).toString('utf8').split('\n').filter(Boolean);
     lines.forEach((line, index) => {
       try {
         const parsed = JSON.parse(line) as Command | { type: 'race.open'; config: RaceDayConfig } | { type: 'race.gates'; gates: NonNullable<RaceDayConfig['gates']> };
@@ -99,9 +106,8 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
         else if (index === 0 && parsed.type === 'race.open') header = parsed.config;
         else if (parsed.type !== 'race.open') commands.push(parsed);
       } catch (error) {
-        // A crash mid-write leaves one torn final line. Anything else is corruption and must not be guessed at.
-        if (index !== lines.length - 1) throw new Error(`Journal line ${index + 1} is unreadable.`, { cause: error });
-        skipped++;
+        // A complete line that does not parse is corruption and must not be guessed at.
+        throw new Error(`Journal line ${index + 1} is unreadable.`, { cause: error });
       }
     });
   } else appendFileSync(path, JSON.stringify({ type: 'race.open', config }) + '\n', { mode: 0o600 });
