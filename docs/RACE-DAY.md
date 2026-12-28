@@ -13,12 +13,12 @@ Race mode keeps the race in one long-lived Node process and appends every change
 | `RUNHACK_JOURNAL` | yes | Path of the journal file. Restarting the server replays it and rebuilds the same race. |
 | `RUNHACK_ORGANIZER_TOKEN` | yes | 24+ characters. Organizers and marshals sign in to `/desk` with it. |
 | `RUNHACK_HANDOFF_ZONE` | for phone taps | `lat,lng,radius-in-metres` of the handoff zone. |
-| `RUNHACK_PHONE_GATES`, `RUNHACK_LAP_METRES` | optional | Lap gates as `[[lat,lng],…]` and the course length. |
+| `RUNHACK_PHONE_GATES`, `RUNHACK_LAP_METRES` | optional | Lap gates as `[[lat,lng],…]` and the course length. Without gates, laps are timed by chip mat only. |
 | `RUNHACK_HANDOFF_TOKEN` | for kiosk or mat | Bearer token for `POST /api/handoff`. |
 | `RUNHACK_GITHUB_WEBHOOK_SECRET` | for GitHub | 24+ characters. Secret of the organization webhook. |
 | `RUNHACK_DEVIN_API_KEY` or `RUNHACK_DEVIN_KEYS` | for Devin | One key, or `{"team-id":"key"}`, able to read the linked Devin organizations. `RUNHACK_POLL_TOKEN` protects `POST /api/devin/poll`; call it every 15 to 30 seconds. |
 
-The server refuses to start a race when the first four are missing or too short.
+The server refuses to start a race when the first four are missing or too short. Sign-in is refused over plain HTTP except on localhost, so serve it behind HTTPS.
 
 ## Pages
 
@@ -34,7 +34,7 @@ The server refuses to start a race when the first four are missing or too short.
 2. For each runner enter the GitHub login and, for Devin teams, the Devin user ID. This binding is what lets a prompt or a push from a teammate who is not on track be told apart from the active runner's.
 3. Link each team to the GitHub organization or repository the organizers admin, and to its Devin organization. Add one organization webhook pointing at `/api/github/webhook` with content type `application/json`, the secret above, and the push and pull request events.
 4. Check runners in and pair them. **Phone** gives a code the runner enters at `/track`. **Tool** gives a one-line command for the runner's machine or cloud workspace.
-5. Pre-test: each paired tool shows "last event" on the desk after `~/.runhack/runhack test`. A team with no connection is marked "marshal watches".
+5. Pre-test: each paired tool shows "last event" on the desk after `~/.runhack/runhack test`. A runner can pair more than one tool; each keeps its own token. A team with no connection is marked "marshal watches".
 
 ## Connecting a coding tool
 
