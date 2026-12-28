@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { harnessInfo } from '../lib/harnesses';
-import { harnesses, marshalReasons, tracks } from '../lib/race';
+import { eventKey, harnesses, marshalReasons, tracks } from '../lib/race';
 import type { RaceView } from './api/race/route';
 
 type Action = Record<string, unknown>;
@@ -160,7 +160,7 @@ function Queue({ data, send }: { data: RaceView; send: (action: Action) => Promi
     <h2>Marshal review ({pending.length})</h2>
     {!pending.length && <p className="fine">Nothing waiting. Automatic no-credit holds are already applied; only these need a person.</p>}
     <ul className="incidents">{pending.map(item => {
-      const id = `${item.event.harness}:${item.event.id}`;
+      const id = eventKey(item.event);
       return <li className="incident" key={id}>
         <div><strong>{teams.get(item.event.teamId)} · {names.get(item.event.memberId)}</strong>
           <p>{item.reason} at {time(item.event.at)}{item.disputedAt ? ' · disputed by the team' : ''}</p></div>
@@ -248,7 +248,7 @@ export function Track() {
     <section className="panel"><h2>Your team&apos;s review items</h2>
       {!data.violations.length && <p className="fine">None.</p>}
       <ul className="incidents">{data.violations.map(item => {
-        const id = `${item.event.harness}:${item.event.id}`;
+        const id = eventKey(item.event);
         return <li className="incident" key={id}><div><strong>{item.reason}</strong><p>{time(item.event.at)} · {item.decision}{item.applied ? ` · ${item.applied === 'time' ? '2 min no credit' : '5% points'}` : ''}</p></div>
           {!item.disputedAt && item.decision !== 'dismissed' && <button onClick={() => void send({ action: 'dispute', id })}>Dispute</button>}
           {item.disputedAt && <span className="fine">Disputed · a marshal will review</span>}</li>;
