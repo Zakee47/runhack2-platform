@@ -37,7 +37,7 @@ export function Stadium({ only }: { only: string | null }) {
         <ol>{board.teams.filter(team => team.track === track).slice(0, only ? 20 : 10).map((team, index) => <li key={team.id} className={team.holdUntil ? 'held' : ''}>
           <b>{index + 1}</b>
           <div><strong>{team.name}</strong><small>{team.runner ? `${team.runner} · ${team.status === 'Unknown' ? 'on track' : team.status.toLowerCase()}` : 'no runner on track'}{team.harnesses.length ? ` · ${team.harnesses.join(', ')}` : ''}{team.holdUntil ? ' · no-credit hold' : ''}</small></div>
-          <span>{(team.scoredMetres / 1000).toFixed(2)} km<small>{team.laps} laps · {team.prompts} prompts</small></span>
+          <span>{team.score.toFixed(1)} pts<small>{(team.scoredMetres / 1000).toFixed(2)} km · {team.laps} laps · {team.prompts} prompts</small></span>
         </li>)}</ol>
       </section>)}
     </div>
