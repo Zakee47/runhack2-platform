@@ -37,10 +37,10 @@ export function Stadium({ only }: { only: string | null }) {
         <ol>{board.teams.filter(team => team.track === track).slice(0, only ? 20 : 10).map((team, index) => <li key={team.id} className={team.holdUntil ? 'held' : ''}>
           <b>{index + 1}</b>
           <div><strong>{team.name}</strong><small>{team.runner ? `${team.runner} · ${team.status === 'Unknown' ? 'on track' : team.status.toLowerCase()}` : 'no runner on track'}{team.harnesses.length ? ` · ${team.harnesses.join(', ')}` : ''}{team.holdUntil ? ' · no-credit hold' : ''}</small></div>
-          <span>{team.score.toFixed(1)} pts<small>{(team.scoredMetres / 1000).toFixed(2)} km · {team.laps} laps · {team.prompts} prompts</small></span>
+          <span>{team.score.toFixed(1)} pts<small>{(team.scoredMetres / 1000).toFixed(2)} km · {team.laps} {team.laps === 1 ? 'lap' : 'laps'} · {team.prompts} prompts</small></span>
         </li>)}</ol>
       </section>)}
     </div>
-    <ul className="stadium-feed">{board.feed.slice(0, 6).map((item, index) => <li key={`${item.at}-${index}`}><b>{names.get(item.teamId)}</b> {item.text}</li>)}</ul>
+    <ul className="stadium-feed">{board.feed.filter(item => !only || board.teams.find(team => team.id === item.teamId)?.track === only).slice(0, 6).map((item, index) => <li key={`${item.at}-${index}`}><b>{names.get(item.teamId)}</b> {item.text}</li>)}</ul>
   </main>;
 }
