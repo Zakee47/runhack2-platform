@@ -1,10 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { createRace, RaceError } from './race';
-import type { Race } from './race';
+import { openJournal } from './journal';
+import type { Command, Journal } from './journal';
+import { createRace, ingest, RaceError } from './race';
+import type { Activity, Connection, Race } from './race';
+import { connectionByToken, hashSecret } from './raceday';
 import { browserOrigin } from './origin';
 
-const host = globalThis as typeof globalThis & { runhackRaces?: Map<string, Race> };
+const host = globalThis as typeof globalThis & { runhackRaces?: Map<string, Race>; runhackJournal?: Journal };
 const races = host.runhackRaces ??= new Map<string, Race>();
 const cookie = 'runhack-demo';
 
@@ -34,12 +37,69 @@ export function chipSimulationEnabled() {
   return !process.env.RUNHACK_RFID_TOKEN;
 }
 
+export function raceMode() {
+  return process.env.RUNHACK_RACE === '1';
+}
+
+function coordinates(raw: string, label: string, count: number) {
+  const values = raw.split(',').map(Number);
+  if (values.length !== count || values.some(value => !Number.isFinite(value))) throw new RaceError(`Invalid ${label}.`);
+  return values;
+}
+
+// The live race: one long-lived server process and one journal file. It fails closed when half configured.
+export function journal() {
+  if (host.runhackJournal) return host.runhackJournal;
+  const startsAt = Date.parse(process.env.RUNHACK_RACE_START ?? '');
+  const path = process.env.RUNHACK_JOURNAL;
+  if (!Number.isFinite(startsAt) || !path || (process.env.RUNHACK_ORGANIZER_TOKEN ?? '').length < 24) {
+    throw new RaceError('Race mode needs RUNHACK_RACE_START, RUNHACK_JOURNAL and a RUNHACK_ORGANIZER_TOKEN of 24 characters or more.');
+  }
+  const gates = process.env.RUNHACK_PHONE_GATES ? (JSON.parse(process.env.RUNHACK_PHONE_GATES) as [number, number][]).map(([lat, lng]) => ({ lat, lng })) : undefined;
+  const zone = process.env.RUNHACK_HANDOFF_ZONE ? coordinates(process.env.RUNHACK_HANDOFF_ZONE, 'handoff zone', 3) : undefined;
+  return host.runhackJournal = openJournal(path, 'race-day', {
+    startsAt, ...(gates ? { gates } : {}), ...(zone ? { zone: { lat: zone[0], lng: zone[1], radius: zone[2] } } : {}),
+    ...(process.env.RUNHACK_LAP_METRES ? { lapMetres: number(Number(process.env.RUNHACK_LAP_METRES), 'course length', 100, 5000) } : {}),
+  });
+}
+
+export function commit(command: Command) {
+  return journal().commit(command);
+}
+
+// Records agent activity: journalled in a live race, in memory in the rehearsal.
+export function record(race: Race, event: Activity, now: number) {
+  return raceMode() ? commit({ at: now, type: 'activity', event }) as boolean : ingest(race, event, now);
+}
+
+export type Role = { role: 'organizer' } | { role: 'runner'; connection: Connection } | { role: 'public' };
+export const organizerCookie = 'runhack-organizer';
+export const runnerCookie = 'runhack-runner';
+
+export function organizerProof() {
+  return hashSecret(`organizer:${process.env.RUNHACK_ORGANIZER_TOKEN}`);
+}
+
+export function roleOf(request: NextRequest): Role {
+  if (!raceMode()) return { role: 'organizer' };
+  const proof = request.cookies.get(organizerCookie)?.value;
+  if (proof && proof.length === 64 && timingSafeEqual(Buffer.from(proof), Buffer.from(organizerProof()))) return { role: 'organizer' };
+  const connection = connectionByToken(journal().race, request.cookies.get(runnerCookie)?.value);
+  return connection?.path === 'phone' ? { role: 'runner', connection } : { role: 'public' };
+}
+
+export function secureCookie(request: NextRequest) {
+  return { httpOnly: true, sameSite: 'lax' as const, secure: browserOrigin(request.headers, new URL(request.url)).startsWith('https:'), path: '/', maxAge: 24 * 60 * 60 };
+}
+
 export function sharedRace() {
+  if (raceMode()) return journal().race;
   if (process.env.RUNHACK_SHARED_DEMO !== '1') throw new RaceError('Shared connector testing is disabled.');
   return get('shared');
 }
 
 export function browserRace(request: NextRequest) {
+  if (raceMode()) return { race: journal().race, newId: null };
   if (process.env.RUNHACK_SHARED_DEMO === '1') return { race: sharedRace(), newId: null };
   const old = request.cookies.get(cookie)?.value;
   if (old && /^[a-f0-9-]{36}$/.test(old) && races.has(old)) return { race: get(old), newId: null };

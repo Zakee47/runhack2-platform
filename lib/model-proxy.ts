@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { object, sseUsage, usageReader } from './model-usage.ts';
 import type { ModelUsage } from './model-usage.ts';
 import { ingest, modelHarnesses } from './race.ts';
-import type { Harness, Motion, Race } from './race.ts';
+import type { Activity, Harness, Motion, Race } from './race.ts';
 import { binding, eligibility, readBody } from './runner-gateway.ts';
 
 export type ModelEndpoint = 'chat/completions' | 'responses' | 'messages';
 interface ProxyOptions {
+  record?: (race: Race, event: Activity, now: number) => unknown;
   race: () => Race | undefined;
   env: Record<string, string | undefined>;
   now: () => number;
@@ -67,7 +68,7 @@ export async function proxyModel(request: Request, endpoint: ModelEndpoint, opti
     if (logged) return;
     logged = true;
     if (race && identity && Object.keys(usage).length) {
-      ingest(race, {
+      (options.record ?? ingest)(race, {
         ...usage, id: requestId, at, harness: record.harness, teamId: identity.teamId, memberId: identity.memberId, kind: 'usage',
       }, Math.max(at, options.now()));
     }
