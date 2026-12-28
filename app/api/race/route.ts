@@ -18,6 +18,7 @@ function view(race: Race, who: Role, now: number, extra: object = {}) {
   const teamId = who.role === 'runner' ? who.connection.teamId : null;
   return {
     ...full,
+    teams: full.teams.map(team => ({ ...team, runner: team.runner && { id: team.runner.id, teamId: team.runner.teamId, name: team.runner.name } })),
     violations: organizer ? full.violations : full.violations.filter(item => item.event.teamId === teamId),
     exchanges: organizer ? full.exchanges : {},
     stravaSyncs: organizer ? full.stravaSyncs : [],
