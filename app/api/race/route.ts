@@ -129,6 +129,7 @@ function raceDay(race: Race, who: Role, input: Record<string, unknown>, now: num
     case 'tracking-mode': {
       const mode = trackingModes.find(item => item === input.mode);
       if (!mode) throw new RaceError('Invalid tracking mode.');
+      if (mode !== 'rfid' && !race.timing.gates.length) throw new RaceError('Phone lap timing needs the course gates. Set RUNHACK_PHONE_GATES and restart.');
       commit({ at: now, type: 'tracking.mode', mode });
       return {};
     }

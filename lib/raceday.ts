@@ -19,7 +19,9 @@ export interface RaceDayConfig { startsAt: number; lapMetres?: number; gates?: {
 export function createRaceDay(id: string, config: RaceDayConfig): Race {
   const timing = createTiming();
   if (config.lapMetres !== undefined) timing.metres = config.lapMetres;
+  // The built-in gates are the rehearsal course. A venue with no surveyed gates times laps by chip only.
   if (config.gates) timing.gates = config.gates;
+  else { timing.gates = []; timing.mode = 'rfid'; }
   return {
     id, startsAt: config.startsAt, endsAt: config.startsAt + DURATION, minSpeed: 1.4, timing, teams: [], members: [], legs: [],
     samples: [], activities: [], stravaSyncs: [], devinConsumption: [], violations: [], exchanges: new Map(),
