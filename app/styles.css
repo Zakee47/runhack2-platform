@@ -110,3 +110,19 @@ footer span{color:var(--muted)}
   .section-head h2{font-size:1.27rem}.segment button{padding:5px 7px;font-size:.74rem}
   .incident{display:grid;grid-template-columns:1fr}.incident-actions{max-width:225px}
 }
+.stadium{width:100%;min-height:100vh;margin:0;padding:2.2vw 3vw;background:#0b1b2b;color:#fff;font-size:1.45vw;line-height:1.25;overflow:hidden}
+.stadium-head{display:flex;align-items:baseline;gap:2vw;padding-bottom:1.2vw;border-bottom:.2vw solid #2c4a66;font-size:1.8vw}
+.stadium-clock{font-size:5vw;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.stadium-paused .stadium-clock,.stadium-paused span{color:#ffb19c}
+.stadium-cols{display:flex;gap:3vw;margin-top:1.4vw}
+.stadium-cols section{flex:1;min-width:0}
+.stadium-cols h2{font-size:1.6vw;text-transform:uppercase;letter-spacing:.12em;color:#9fc4e4}
+.stadium ol,.stadium ul{list-style:none;margin:0;padding:0}
+.stadium ol li{display:flex;align-items:center;gap:1.2vw;padding:.55vw 0;border-bottom:1px solid #1f3a54}
+.stadium ol li>b{width:2.4vw;font-size:2vw;color:#9fc4e4;text-align:right}
+.stadium ol li>div{flex:1;min-width:0}
+.stadium ol li strong{display:block;font-size:1.9vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stadium ol li>span{text-align:right;font-size:1.9vw;font-weight:800;font-variant-numeric:tabular-nums}
+.stadium small{display:block;font-size:1.05vw;font-weight:400;color:#b9cfe1}
+.stadium li.held strong{color:#ffb19c}
+.stadium-feed{display:flex;flex-wrap:wrap;gap:.5vw 2.4vw;margin-top:1.4vw!important;padding-top:1vw!important;border-top:.2vw solid #2c4a66;font-size:1.25vw;color:#dbe8f3}
