@@ -9,10 +9,14 @@ interface Delivery { repository?: { full_name?: string }; sender?: { login?: str
 // commits. Commit messages, diffs and file names are read by nothing here and stored nowhere.
 export async function POST(request: NextRequest) {
   const secret = process.env.RUNHACK_GITHUB_WEBHOOK_SECRET;
+  const signature = request.headers.get('x-hub-signature-256');
+  const length = Number(request.headers.get('content-length'));
+  // Refused before the body is read: no signature, no declared length, or larger than GitHub's 25 MB cap.
+  if (!secret || secret.length < 24 || !signature || !(length >= 0 && length <= 25_000_000)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   const raw = await request.text();
-  const given = Buffer.from(request.headers.get('x-hub-signature-256') ?? '');
+  const given = Buffer.from(signature);
   const expected = Buffer.from(`sha256=${createHmac('sha256', secret ?? '').update(raw).digest('hex')}`);
-  if (!secret || secret.length < 24 || given.length !== expected.length || !timingSafeEqual(given, expected)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   try {
     const kind = request.headers.get('x-github-event');
     const id = request.headers.get('x-github-delivery');
