@@ -317,6 +317,13 @@ test('R14: a record torn by a crash is dropped and the journal stays readable', 
   assert.equal(activeLeg(again.race, 'acme', t0 + 3000)?.memberId, 'acme-2');
 });
 
+test('R14: a journal holding only a torn header is opened afresh with its configuration written', () => {
+  const path = join(dir, `race-${files++}.jsonl`);
+  appendFileSync(path, '{"type":"race.op');
+  openJournal(path, 'race', { startsAt: t0, zone });
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8').split('\n')[0]), { type: 'race.open', config: { startsAt: t0, zone } });
+});
+
 test('R13: a pairing code entered in the wrong place is refused without being spent', () => {
   const { journal } = open();
   journal.commit({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });

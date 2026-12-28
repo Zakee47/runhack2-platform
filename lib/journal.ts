@@ -90,6 +90,7 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
   const commands: Command[] = [];
   let skipped = 0;
   let lateGates: RaceDayConfig['gates'];
+  const open = JSON.stringify({ type: 'race.open', config }) + '\n';
   if (existsSync(path)) {
     const raw = readFileSync(path);
     // A crash mid-write leaves a final line with no newline. It is cut off so the next record starts on its own line.
@@ -97,6 +98,8 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
     if (whole < raw.length) {
       truncateSync(path, whole);
       skipped++;
+      // Nothing but a torn header: the race never opened, so it opens now with the current configuration.
+      if (whole === 0) appendFileSync(path, open);
     }
     const lines = raw.subarray(0, whole).toString('utf8').split('\n').filter(Boolean);
     lines.forEach((line, index) => {
@@ -110,7 +113,7 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
         throw new Error(`Journal line ${index + 1} is unreadable.`, { cause: error });
       }
     });
-  } else appendFileSync(path, JSON.stringify({ type: 'race.open', config }) + '\n', { mode: 0o600 });
+  } else appendFileSync(path, open, { mode: 0o600 });
   const race = createRaceDay(id, header);
   // Gates surveyed after the race was opened are picked up on restart and journalled, so later restarts replay the
   // same laps whatever the environment says. Lap timing stays as the desk last set it.
