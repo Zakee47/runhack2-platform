@@ -125,7 +125,7 @@ function TeamCard({ data, teamId, send, pairing }: { data: RaceView; teamId: str
     <div className="desk-form">
       <label>GitHub organization or repository we admin<input defaultValue={desk.githubOwners[teamId] ?? ''} placeholder="runhack2/team-repo" onBlur={blur({ action: 'team-link', teamId }, 'githubOwner', desk.githubOwners[teamId])} /></label>
       <label>Devin organization ID<input defaultValue={desk.devinOrgs[teamId] ?? ''} placeholder="org-…" onBlur={blur({ action: 'team-link', teamId }, 'devinOrg', desk.devinOrgs[teamId])} /></label>
-      <label>Judged score (0 to 100)<input type="number" min={0} max={100} step={0.1} defaultValue={team.projectScore || ''} onBlur={event => { if (event.target.value !== '' && Number(event.target.value) !== team.projectScore) void send({ action: 'judged-score', teamId, score: Number(event.target.value) }); }} /></label>
+      <label>Judged score (0 to 100)<input key={team.projectScore} type="number" min={0} max={100} step={0.1} defaultValue={team.projectScore || ''} onBlur={event => { if (event.target.value !== '' && Number(event.target.value) !== team.projectScore) void send({ action: 'judged-score', teamId, score: Number(event.target.value) }); }} /></label>
       <label>Coding tool to pair<select value={harness} onChange={event => setHarness(event.target.value)}>{harnesses.filter(item => item !== 'generic').map(item => <option key={item} value={item}>{harnessInfo[item].label}</option>)}</select></label>
     </div>
     <table className="desk-table"><thead><tr><th>Runner</th><th>Checked in</th><th>GitHub login</th><th>Devin user ID</th><th>Pair</th><th>Marshal</th></tr></thead>
