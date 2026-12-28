@@ -89,12 +89,14 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
   let header = config;
   const commands: Command[] = [];
   let skipped = 0;
+  let lateGates: RaceDayConfig['gates'];
   if (existsSync(path)) {
     const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
     lines.forEach((line, index) => {
       try {
-        const parsed = JSON.parse(line) as Command | { type: 'race.open'; config: RaceDayConfig };
-        if (index === 0 && parsed.type === 'race.open') header = parsed.config;
+        const parsed = JSON.parse(line) as Command | { type: 'race.open'; config: RaceDayConfig } | { type: 'race.gates'; gates: NonNullable<RaceDayConfig['gates']> };
+        if (parsed.type === 'race.gates') lateGates = parsed.gates;
+        else if (index === 0 && parsed.type === 'race.open') header = parsed.config;
         else if (parsed.type !== 'race.open') commands.push(parsed);
       } catch (error) {
         // A crash mid-write leaves one torn final line. Anything else is corruption and must not be guessed at.
@@ -104,8 +106,10 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
     });
   } else appendFileSync(path, JSON.stringify({ type: 'race.open', config }) + '\n', { mode: 0o600 });
   const race = createRaceDay(id, header);
-  // Gates surveyed after the race was opened are picked up on restart. Lap timing stays as the desk last set it.
-  if (!header.gates && config.gates) race.timing.gates = config.gates;
+  // Gates surveyed after the race was opened are picked up on restart and journalled, so later restarts replay the
+  // same laps whatever the environment says. Lap timing stays as the desk last set it.
+  const adopted = !header.gates && !lateGates ? config.gates : undefined;
+  if (lateGates ?? adopted) race.timing.gates = (lateGates ?? adopted)!;
   for (const command of commands) {
     try { apply(race, command); }
     catch (error) {
@@ -115,6 +119,10 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
   }
   const fd = openSync(path, 'a', 0o600);
   process.once('exit', () => closeSync(fd));
+  if (adopted) {
+    appendFileSync(fd, JSON.stringify({ type: 'race.gates', gates: adopted }) + '\n');
+    fdatasyncSync(fd);
+  }
   const journal: Journal = {
     race, entries: commands.length, skipped,
     commit(input) {

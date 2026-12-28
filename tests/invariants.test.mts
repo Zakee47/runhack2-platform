@@ -298,6 +298,13 @@ test('R17: a prompt after the finish is not shown on the public board', () => {
   assert.equal(publicBoard(race, t0 + 5000).teams.find(team => team.id === 'acme')?.prompts, 1);
 });
 
+test('R14: gates added after the race was opened survive a restart without them', () => {
+  const { path } = open();
+  const gates = [{ lat: 51.5, lng: -0.1 }, { lat: 51.501, lng: -0.1 }];
+  assert.deepEqual(openJournal(path, 'race', { startsAt: t0, zone, gates }).race.timing.gates, gates);
+  assert.deepEqual(openJournal(path, 'race', { startsAt: t0, zone }).race.timing.gates, gates);
+});
+
 test('R13: a pairing code entered in the wrong place is refused without being spent', () => {
   const { journal } = open();
   journal.commit({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });
