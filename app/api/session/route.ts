@@ -19,8 +19,7 @@ export async function POST(request: NextRequest) {
       return response;
     }
     const token = randomBytes(32).toString('base64url');
-    const connection = commit({ at: Date.now(), type: 'pairing.redeem', codeHash: hashSecret(string(input.code, 'pairing code', 40).toUpperCase()), tokenHash: hashSecret(token), id: randomUUID() }) as { path: string };
-    if (connection.path !== 'phone') throw new RaceError('That code pairs a coding tool. Run the command shown at the check-in desk instead.');
+    commit({ at: Date.now(), type: 'pairing.redeem', codeHash: hashSecret(string(input.code, 'pairing code', 40).toUpperCase()), tokenHash: hashSecret(token), id: randomUUID(), device: 'phone' });
     response.cookies.set(runnerCookie, token, secureCookie(request));
     return response;
   } catch (error) { return failure(error); }

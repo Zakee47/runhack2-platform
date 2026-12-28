@@ -15,8 +15,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ cod
     const { code } = await context.params;
     const token = randomBytes(32).toString('base64url');
     const race = journal().race;
-    if (race.pairings.some(item => item.codeHash === hashSecret(code.toUpperCase()) && item.path === 'phone')) return say('that code is for the runner phone page, not a terminal.', 400);
-    const connection = commit({ at: Date.now(), type: 'pairing.redeem', codeHash: hashSecret(code.toUpperCase()), tokenHash: hashSecret(token), id: randomUUID() }) as Connection;
+    const connection = commit({ at: Date.now(), type: 'pairing.redeem', codeHash: hashSecret(code.toUpperCase()), tokenHash: hashSecret(token), id: randomUUID(), device: 'tool' }) as Connection;
     const runner = race.members.find(item => item.id === connection.memberId)?.name ?? 'runner';
     const team = race.teams.find(item => item.id === connection.teamId)?.name ?? 'team';
     return new Response(installer({ origin: browserOrigin(request.headers, new URL(request.url)), token, harness: connection.harness ?? 'custom', runner: runner.replace(/[^\w .-]/g, ''), team: team.replace(/[^\w .-]/g, '') }), {

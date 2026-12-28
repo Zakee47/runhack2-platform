@@ -288,6 +288,17 @@ test('R16: the platform sends no email', () => {
   }
 });
 
+test('R13: a pairing code entered in the wrong place is refused without being spent', () => {
+  const { journal } = open();
+  journal.commit({ at: t0 - 1000, type: 'team.add', team: { id: 'acme', name: 'Acme', track: 'Startup', runners } });
+  journal.commit({ at: t0 - 900, type: 'pairing.issue', codeHash: hashSecret('TOOLCODE'), teamId: 'acme', memberId: 'acme-1', harness: 'codex', path: 'hook' });
+  const redeem = (device: 'phone' | 'tool') => journal.commit({ at: t0 - 800, type: 'pairing.redeem', codeHash: hashSecret('TOOLCODE'), tokenHash: hashSecret(`token-${device}`), id: `c-${device}`, device });
+  assert.throws(() => redeem('phone'), /pairs a coding tool/);
+  assert.equal(journal.race.connections.length, 0);
+  redeem('tool');
+  assert.equal(journal.race.connections.length, 1);
+});
+
 test('R17: one organizer-owned clock starts, pauses and finishes the race, and nothing outside it counts', () => {
   const { path, journal } = open();
   const race = journal.race;

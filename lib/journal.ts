@@ -17,7 +17,7 @@ export type Command = { at: number } & (
   | { type: 'team.link'; teamId: string; devinOrg?: string | null; githubOwner?: string | null }
   | { type: 'checkin'; memberId: string; present: boolean }
   | { type: 'pairing.issue'; codeHash: string; teamId: string; memberId: string; harness: Harness | null; path: ConnectionPath; label?: string }
-  | { type: 'pairing.redeem'; codeHash: string; tokenHash: string; id: string }
+  | { type: 'pairing.redeem'; codeHash: string; tokenHash: string; id: string; device?: 'phone' | 'tool' }
   | { type: 'connection.revoke'; id: string }
   | { type: 'handoff'; event: Handoff }
   | { type: 'sample'; teamId: string; memberId: string; fix: Fix }
@@ -40,7 +40,7 @@ export function apply(race: Race, command: Command): unknown {
     case 'team.link': return linkTeam(race, command.teamId, command);
     case 'checkin': return checkIn(race, command.memberId, command.present, now);
     case 'pairing.issue': return issuePairing(race, command, command.codeHash, now);
-    case 'pairing.redeem': return redeemPairing(race, command.codeHash, command.tokenHash, command.id, now);
+    case 'pairing.redeem': return redeemPairing(race, command.codeHash, command.tokenHash, command.id, now, command.device);
     case 'connection.revoke': return revokeConnection(race, command.id, now);
     case 'handoff': return handoff(race, command.event, now);
     case 'sample':

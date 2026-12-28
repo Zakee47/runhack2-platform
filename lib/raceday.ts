@@ -120,11 +120,14 @@ export function issuePairing(
   race.pairings.push({ codeHash, teamId: input.teamId, memberId: input.memberId, harness: input.harness, path: input.path, ...(label ? { label } : {}), expires: now + PAIRING_MS });
 }
 
-export function redeemPairing(race: Race, codeHash: string, tokenHash: string, id: string, now: number): Connection {
+export function redeemPairing(race: Race, codeHash: string, tokenHash: string, id: string, now: number, device?: 'phone' | 'tool'): Connection {
   const index = race.pairings.findIndex(item => sameHash(item.codeHash, codeHash));
   const pairing = race.pairings[index];
   if (!pairing || now >= pairing.expires) throw new RaceError('That pairing code is not valid. Ask the check-in desk for a new one.');
   if (!/^[a-f0-9]{64}$/.test(tokenHash)) throw new RaceError('Invalid connection token.');
+  // Checked before the code is spent, so entering a code in the wrong place leaves it usable.
+  if (device === 'phone' && pairing.path !== 'phone') throw new RaceError('That code pairs a coding tool. Run the command shown at the check-in desk instead.');
+  if (device === 'tool' && pairing.path === 'phone') throw new RaceError('That code is for the runner phone page, not a terminal.');
   race.pairings.splice(index, 1);
   // A re-pair replaces the runner's earlier connection for the same tool, so a lost laptop or phone stops counting.
   for (const old of race.connections) {
