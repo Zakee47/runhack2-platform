@@ -12,11 +12,9 @@ function remaining(board: PublicBoard) {
   return `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export function Stadium() {
+export function Stadium({ only }: { only: string | null }) {
   const [board, setBoard] = useState<PublicBoard | null>(null);
-  const [only, setOnly] = useState<string | null>(null);
   useEffect(() => {
-    setOnly(new URLSearchParams(window.location.search).get('division'));
     let live = true;
     const load = () => fetch('/api/race', { cache: 'no-store' }).then(response => response.json())
       .then(data => { if (live && data.raceDay) setBoard(data.raceDay.board); }).catch(() => undefined);

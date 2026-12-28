@@ -126,3 +126,19 @@ footer span{color:var(--muted)}
 .stadium small{display:block;font-size:1.05vw;font-weight:400;color:#b9cfe1}
 .stadium li.held strong{color:#ffb19c}
 .stadium-feed{display:flex;flex-wrap:wrap;gap:.5vw 2.4vw;margin-top:1.4vw!important;padding-top:1vw!important;border-top:.2vw solid #2c4a66;font-size:1.25vw;color:#dbe8f3}
+.desk{padding:28px 0 60px;display:grid;gap:18px}
+.desk h2{font-size:1.15rem;margin-bottom:8px}.desk h3{margin:14px 0 6px;font-size:.85rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.desk-nav{display:flex;gap:18px;font-weight:700;font-size:.92rem}
+.desk .panel{margin-bottom:10px}
+.desk-form{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:10px 0}
+.desk-form label{display:grid;gap:4px;font-size:.85rem;font-weight:700;flex:1 1 220px}
+.desk input:not([type=checkbox]),.desk select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+.desk-table{width:100%;border-collapse:collapse;font-size:.9rem;display:block;overflow-x:auto}
+.desk-table th,.desk-table td{text-align:left;padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
+.desk-table input:not([type=checkbox]){width:130px}
+.desk summary{cursor:pointer}
+.cover-live{color:var(--green)}.cover-opaque{color:var(--red)}
+.pair-code{margin-top:6px;padding:8px;background:#eef5fa;border-radius:8px;font-size:.85rem}.pair-code code{word-break:break-all}
+.button.danger{background:var(--red)}
+.track-panel{display:grid;gap:14px}
+.button.tap{font-size:1.5rem;padding:26px;width:100%}
