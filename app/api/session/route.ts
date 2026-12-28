@@ -11,6 +11,8 @@ export async function POST(request: NextRequest) {
   if (request.headers.get('origin') !== browserOrigin(request.headers, new URL(request.url))) return NextResponse.json({ error: 'Use the Run Hack dashboard to send this request.' }, { status: 403 });
   try {
     if (!raceMode()) throw new RaceError('Sign-in is only used on race day.');
+    const origin = new URL(browserOrigin(request.headers, new URL(request.url)));
+    if (origin.protocol !== 'https:' && origin.hostname !== 'localhost' && origin.hostname !== '127.0.0.1') throw new RaceError('Sign in over HTTPS.');
     const input = await body(request);
     const response = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
     if (input.token !== undefined) {
