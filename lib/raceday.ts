@@ -206,6 +206,9 @@ export function clock(race: Race, action: 'start' | 'pause' | 'resume' | 'finish
     state.state = 'running';
   } else if (action === 'pause') {
     if (state.state !== 'running' || now >= race.endsAt) throw new RaceError('Only a running race can be paused.');
+    // A lap in progress is void: a crossing before the pause cannot pair with one after it.
+    race.timing.phone.clear();
+    race.timing.chip.clear();
     state.pauses.push({ from: now, ...(note ? { note: text(note, 'pause reason', 120) } : {}) });
     state.state = 'paused';
   } else if (action === 'resume') {

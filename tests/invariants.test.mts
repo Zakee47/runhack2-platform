@@ -321,6 +321,7 @@ test('R17: one organizer-owned clock starts, pauses and finishes the race, and n
   assert.equal(run({ at: gun + 13_000, type: 'repo', event: { id: 'paused', teamId: 'acme', at: gun + 13_000, kind: 'push', commits: 2 } }), false);
   assert.equal(race.violations.length, 0);
   assert.equal(publicBoard(race, gun + 14_000).clock.note, 'Medical on the back straight');
+  assert.equal(race.timing.phone.size + race.timing.chip.size, 0);
   run({ at: gun + 70_000, type: 'clock', action: 'resume' });
   assert.equal(race.endsAt, end + 60_000);
   assert.equal(activeLeg(race, 'acme', gun + 71_000)?.memberId, 'acme-1');
