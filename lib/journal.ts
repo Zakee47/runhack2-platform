@@ -104,6 +104,8 @@ export function openJournal(path: string, id: string, config: RaceDayConfig): Jo
     });
   } else appendFileSync(path, JSON.stringify({ type: 'race.open', config }) + '\n', { mode: 0o600 });
   const race = createRaceDay(id, header);
+  // Gates surveyed after the race was opened are picked up on restart. Lap timing stays as the desk last set it.
+  if (!header.gates && config.gates) race.timing.gates = config.gates;
   for (const command of commands) {
     try { apply(race, command); }
     catch (error) {
