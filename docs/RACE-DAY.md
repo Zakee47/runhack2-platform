@@ -69,7 +69,7 @@ Tapping in ends the teammate's leg in the same step, so a handoff is one tap. A 
 - A prompt while stationary, from a runner who is not on track, or with nobody on track starts a two-minute no-credit hold automatically. A marshal can reverse it.
 - A prompt below brisk-walk pace, a stop over 30 seconds and anything a marshal files go to the review queue. Points deductions need a marshal.
 - Missing motion data alone never penalizes. A team with no connected tool is watched by a marshal instead.
-- A team can dispute an item from `/track`. A disputed item with no evidence against the team is dismissed by the marshal.
+- A team can dispute an item from `/track`. A disputed marshal-observed item goes against the team unless telemetry covers that moment (a paired tool or readable Devin sessions for that runner): without it the desk refuses to dismiss the item, and the marshal confirms it.
 - Nothing before the start, during a pause or after the finish is credited or ruled on. A pause moves the finish back by its length.
 
 The full list of invariants and the tests that hold them is in [CONSTRAINTS.md](../CONSTRAINTS.md).
