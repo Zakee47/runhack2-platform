@@ -1,5 +1,5 @@
 import { matchesBearer } from './bearer.ts';
-import { activeLeg, modelHarnesses, motionAt } from './race.ts';
+import { activeLeg, modelHarnesses, motionAt, inPlay } from './race.ts';
 import type { Harness, Motion, Race } from './race.ts';
 
 interface Binding { token: string; teamId: string; memberId: string; harness?: Harness }
@@ -20,7 +20,7 @@ export function binding(headers: Headers, raw: string | undefined) {
 }
 
 export function eligibility(race: Race, identity: Binding, at: number): { motion: Motion; denied?: string } {
-  if (at < race.startsAt || at >= race.endsAt) return { motion: 'Unknown', denied: 'The race is not active.' };
+  if (at < race.startsAt || at >= race.endsAt || !inPlay(race, at)) return { motion: 'Unknown', denied: 'The race is not active.' };
   const leg = activeLeg(race, identity.teamId, at);
   if (leg?.memberId !== identity.memberId ||
     !race.members.some(member => member.teamId === identity.teamId && member.id === identity.memberId)) {

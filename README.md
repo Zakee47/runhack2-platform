@@ -2,6 +2,10 @@
 
 Mobile-first rehearsal for a running hackathon. Separate startup and indie leaderboards show distance, builds and judged scores; an organizer queue reviews suspected fair-play violations. The [event operating plan](docs/PLAN.md) compares three tracking approaches and lists technical questions for a Strava integration.
 
+## Race day
+
+The live event runs in race mode: real rosters, organizer sign-in, a stadium board at `/stadium`, the race desk at `/desk` and the runner phone page at `/track`. See [Race day](docs/RACE-DAY.md). The quality contract is in [CONSTRAINTS.md](CONSTRAINTS.md).
+
 ## Run locally
 
 Use Node 22.18+ and npm:
