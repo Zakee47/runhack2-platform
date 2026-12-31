@@ -160,7 +160,7 @@ export function revokeConnection(race: Race, id: string, now: number) {
 export interface Handoff { id: string; teamId: string; memberId: string; action: 'in' | 'out'; method: HandoffMethod; fix?: Pick<Fix, 'at' | 'lat' | 'lng' | 'accuracy'> }
 
 function inZone(zone: HandoffZone, fix: Pick<Fix, 'lat' | 'lng' | 'accuracy'>) {
-  return fix.accuracy <= 50 && distance(zone, fix) <= zone.radius + Math.min(fix.accuracy, 25);
+  return fix.accuracy <= 50 && distance(zone, fix) <= zone.radius;
 }
 
 // The one handoff event every method posts: a phone geofence, a kiosk scan, an RFID mat, or a marshal's tablet.

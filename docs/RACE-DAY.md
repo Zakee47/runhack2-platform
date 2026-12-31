@@ -57,7 +57,7 @@ Every method produces the same event, so they can be mixed on the day:
 
 | Method | Source | Check |
 | --- | --- | --- |
-| `geofence` | Runner's phone at `/track` | Fresh location fix inside the zone, 50 m accuracy or better |
+| `geofence` | Runner's phone at `/track` | Fresh location fix whose reported position is inside the zone circle, 50 m accuracy or better. No allowance is added for GPS error, so a tap that reads outside goes to the handoff marshal |
 | `marshal` | Marshal's tablet at `/desk` | Organizer sign-in |
 | `kiosk` | NFC or QR reader | `POST /api/handoff` `{"method":"kiosk","action":"in","memberId":"…"}` with the handoff token |
 | `rfid-mat` | Chip mat | `POST /api/handoff` `{"method":"rfid-mat","action":"in","tagId":"…"}`; tags map to runners in `RUNHACK_RFID_TAGS` |

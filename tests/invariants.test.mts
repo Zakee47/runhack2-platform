@@ -68,6 +68,17 @@ test('R2: a team has exactly 3 runners and at most 1 active runner', () => {
   assert.equal(activeLeg(race, 'acme', t0 + 90_000)?.memberId, 'acme-2');
 });
 
+test('R3: a phone tap from outside the handoff zone is refused, however vague the fix', () => {
+  const { race, run } = seeded();
+  const fix = (at: number, metres: number, accuracy: number) => ({ at, lat: zone.lat + metres / 111_195, lng: zone.lng, accuracy });
+  const tap = (at: number, metres: number, accuracy: number): Command => ({ at, type: 'handoff', event: { id: `leg-${at}`, teamId: 'acme', memberId: 'acme-1', action: 'in', method: 'geofence', fix: fix(at, metres, accuracy) } });
+  for (const accuracy of [5, 20, 50]) assert.throws(() => run(tap(t0, zone.radius + 15, accuracy)), /outside the handoff zone/);
+  assert.throws(() => run(tap(t0, zone.radius + 1, 25)), /outside the handoff zone/);
+  assert.equal(race.legs.length, 0);
+  run(tap(t0, zone.radius - 1, 25));
+  assert.equal(activeLeg(race, 'acme', t0)?.memberId, 'acme-1');
+});
+
 test('R3: a runner change is a tap-out in the handoff zone, by geofence, kiosk, mat or marshal', () => {
   const { race, run } = seeded();
   const outside: Command = { at: t0, type: 'handoff', event: { id: 'l1', teamId: 'acme', memberId: 'acme-1', action: 'in', method: 'geofence', fix: far(t0) } };
